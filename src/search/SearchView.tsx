@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { isFolderId, normalizeLayout } from "../layout/model";
 import type { MenuPick } from "../menu/model";
 import { applyTheme, DEFAULT_SETTINGS, normalizeSettings, rgba } from "../settings";
+import { matchShortcut } from "../shortcuts";
 import type { DesktopItem, FoundFile, Layout, RecentFile, Settings, StartApp } from "../types";
 import { useDialogFocus } from "../ui/dialog";
 import { calculate } from "./calc";
@@ -204,6 +205,7 @@ export function SearchView() {
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const [files, setFiles] = useState<FoundFile[]>([]);
   const [prefs, setPrefs] = useState<Settings["search"]>(DEFAULT_SETTINGS.search);
+  const [keys, setKeys] = useState<Settings["shortcuts"]>(DEFAULT_SETTINGS.shortcuts);
   const [selKey, setSelKey] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -217,6 +219,7 @@ export function SearchView() {
     applyTheme(s);
     setAccent(s.accent);
     setPrefs(s.search);
+    setKeys(s.shortcuts);
     return s;
   };
 
@@ -439,20 +442,15 @@ export function SearchView() {
   };
 
   const onKey = (ev: React.KeyboardEvent) => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      api.hideSearch().catch(() => {});
-    } else if (ev.key === "ArrowDown") {
-      ev.preventDefault();
-      move(1);
-    } else if (ev.key === "ArrowUp") {
-      ev.preventDefault();
-      move(-1);
-    } else if (ev.key === "Enter") {
-      ev.preventDefault();
+    const id = matchShortcut(ev.nativeEvent, "search", keys)?.id;
+    if (id === "searchClose") api.hideSearch().catch(() => {});
+    else if (id === "searchDown") move(1);
+    else if (id === "searchUp") move(-1);
+    else if (id === "searchRun") {
       const r = results[sel];
       if (r) activate(r);
-    }
+    } else return;
+    ev.preventDefault();
   };
 
   let lastGroup = "";

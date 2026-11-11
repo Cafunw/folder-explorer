@@ -6,12 +6,13 @@ export const pct = (v: number) => new Intl.NumberFormat(locale(), { style: "perc
 export const px = (v: number) => `${Math.round(v * 10) / 10} px`;
 export const times = (v: number) => `${v.toFixed(2)}×`;
 
-export function Row({ title, desc, stack, children }: { title: string; desc?: string; stack?: boolean; children?: ReactNode }) {
+/** `warn`: the description is a warning (a shortcut conflict). */
+export function Row({ title, desc, stack, warn, children }: { title: string; desc?: string; stack?: boolean; warn?: boolean; children?: ReactNode }) {
   return (
     <div className="row" data-stack={stack || undefined} role="group" aria-label={title}>
       <div className="row-text">
         <div className="row-title">{title}</div>
-        {desc && <div className="row-desc">{desc}</div>}
+        {desc && <div className="row-desc" data-warn={warn || undefined}>{desc}</div>}
       </div>
       {children}
     </div>

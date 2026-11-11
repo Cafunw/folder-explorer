@@ -10,7 +10,6 @@ import { acceptsDrops, isFolderId, pageCount } from "../layout/model";
 import type { Layout, Settings } from "../types";
 import { isDragging } from "./dnd";
 import {
-  arrowDir,
   firstLast,
   gridStep,
   isDoubleClick,
@@ -248,30 +247,37 @@ function reveal(container: HTMLElement | null | undefined, y: number, h: number)
   else if (y + h > container.scrollTop + container.clientHeight) container.scrollTop = y + h - container.clientHeight;
 }
 
+const NAV: Record<string, { dir?: Dir; edge?: "first" | "last"; page?: number }> = {
+  navUp: { dir: "up" },
+  navDown: { dir: "down" },
+  navLeft: { dir: "left" },
+  navRight: { dir: "right" },
+  navFirst: { edge: "first" },
+  navLast: { edge: "last" },
+  pagePrev: { page: -1 },
+  pageNext: { page: 1 },
+};
+
 /**
- * ←↑→↓ / Home / End / PageUp / PageDown on the desktop or in the open panel; true = handled.
+ * The navigation shortcuts (←↑→↓ / Home / End / PageUp / PageDown by default, shortcuts.ts) on the
+ * desktop or in the open panel; true = handled.
  * Desktop: neighbours by cell geometry on the same monitor page (fences and headings are one
  * target; ← / → past the page edge go to the previous / next page), Shift extends the selection
  * as a box, ↓ on a fence enters it. In a fence: its own grid; ↑ from the first row selects the
  * fence, the other edges leave it. Panel: its grid. Nothing selected: the first icon of the page
  * under the pointer (an empty page: ← / → turn it, like before).
  */
-export function handleNavKey(e: KeyboardEvent): boolean {
-  if (e.ctrlKey || e.altKey || e.metaKey) return false;
-  const dir = arrowDir(e.key);
-  const edge = e.key === "Home" ? "first" : e.key === "End" ? "last" : null;
-  const pageStep = e.key === "PageDown" ? 1 : e.key === "PageUp" ? -1 : 0;
-  if (!dir && !edge && !pageStep) return false;
+export function handleNav(id: string, shift: boolean): boolean {
+  const n = NAV[id];
+  if (!n) return false;
   const st = desk();
   if (st.panel) {
-    e.preventDefault();
-    panelNav(dir, edge, e.shiftKey);
+    panelNav(n.dir ?? null, n.edge ?? null, shift);
     return true;
   }
   // hidden icons cannot be walked (or selected)
   if (!st.settings.behavior.showIcons) return false;
-  e.preventDefault();
-  desktopNav(dir, edge, pageStep, e.shiftKey);
+  desktopNav(n.dir ?? null, n.edge ?? null, n.page ?? 0, shift);
   return true;
 }
 

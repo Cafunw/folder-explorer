@@ -7,6 +7,7 @@ import { api, iconUrl } from "../api";
 import { t } from "../i18n";
 import { ICON_TOP } from "../layout/grid";
 import { frequentItems, staleItems, DEFAULT_FREQUENT_LIMIT } from "../layout/smart";
+import { matchShortcut } from "../shortcuts";
 import type { DesktopItem, VirtualFolder } from "../types";
 import { closePanel, openId, showItemMenu } from "./actions";
 import { beginIconPointer } from "./dnd";
@@ -342,7 +343,7 @@ export function LiveRename({ item }: { item: DesktopItem }) {
   );
 }
 
-/** Keyboard for the selected live entry while a live group is open: Enter, Space (Quick Look), F2, Delete. */
+/** Keyboard for the selected live entry while a live group is open: the open, Quick Look, rename and delete shortcuts. */
 export function useLiveKeys(active: boolean) {
   useEffect(() => {
     if (!active) return;
@@ -353,10 +354,11 @@ export function useLiveKeys(active: boolean) {
       if (!sel || renaming || st.dialog || st.rename || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
       const item = liveItem(sel);
       if (!item) return;
-      if (e.key === "Enter") openId(sel);
-      else if (e.key === " " && st.settings.behavior.quickLook && !e.repeat) useDesk.setState({ dialog: { kind: "quicklook", id: sel } });
-      else if (e.key === "F2") useLive.setState({ renaming: sel });
-      else if (e.key === "Delete") void recycleLive(item, e.shiftKey);
+      const id = matchShortcut(e, "desktop", st.settings.shortcuts, true)?.id;
+      if (id === "open") openId(sel);
+      else if (id === "quickLook" && st.settings.behavior.quickLook && !e.repeat) useDesk.setState({ dialog: { kind: "quicklook", id: sel } });
+      else if (id === "rename") useLive.setState({ renaming: sel });
+      else if (id === "delete" || id === "deleteForGood") void recycleLive(item, id === "deleteForGood");
       else return;
       e.preventDefault();
     };

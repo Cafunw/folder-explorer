@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { gridAt, orderedGrids } from "../layout/grid";
 import { isFolderId, isHeadingId, normalizeLayout, pageCount } from "../layout/model";
 import { normalizeSettings } from "../settings";
+import { matchShortcut } from "../shortcuts";
 import type { Layout, Quiet } from "../types";
 import {
   closePanel,
@@ -30,7 +31,7 @@ import { beginMarquee, isDragging } from "./dnd";
 import { DragLayer } from "./DragLayer";
 import { installEffects } from "./effects";
 import { setupExternalDrop } from "./externalDrop";
-import { handleNavKey, keepLocalZoom, setupInteraction } from "./interaction";
+import { handleNav, keepLocalZoom, setupInteraction } from "./interaction";
 import { FolderPanel } from "./FolderPanel";
 import { MonitorSurface } from "./MonitorSurface";
 import { QuickLook } from "./QuickLook";
@@ -230,126 +231,111 @@ function useKeyboard() {
       if (st.rename || st.dialog) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      const ctrl = e.ctrlKey || e.metaKey;
       const sel = [...st.selection];
-
-      if (e.key === "Escape") {
-        if (st.panel) panelBack();
-        else useDesk.setState({ selection: new Set() });
-        return;
-      }
-      if (ctrl && (e.key === "z" || e.key === "Z") && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if (ctrl && (e.key === "y" || e.key === "Y" || ((e.key === "z" || e.key === "Z") && e.shiftKey))) {
-        e.preventDefault();
-        redo();
-        return;
-      }
-      if (ctrl && (e.key === "a" || e.key === "A")) {
-        e.preventDefault();
-        // hidden icons (double-click / View ▸) cannot be selected, so nothing is deleted unseen
-        if (!st.panel && !st.settings.behavior.showIcons) return;
-        if (st.panel) {
-          const f = st.panel.stack[st.panel.stack.length - 1];
-          useDesk.setState({ selection: new Set(st.layout.folders[f]?.children ?? []) });
-        } else {
-          const ids = Object.entries(st.layout.placements)
-            .filter(([, pl]) => pl.p === (st.pages[pl.m] ?? 0))
-            .map(([id]) => id);
-          useDesk.setState({ selection: new Set(ids) });
-        }
-        return;
-      }
-      if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
-        e.preventDefault();
-        if (!st.panel) showMenuFromKeyboard(lastPointer);
-        return;
-      }
-      if (e.altKey && e.key === "Enter") {
-        e.preventDefault();
-        runOnSelection("properties");
-        return;
-      }
-      if (ctrl && e.shiftKey && e.code === "KeyP" && sel.length === 0) {
-        // command palette; with icons selected it stays "Yol olarak kopyala" like the menu says
-        e.preventDefault();
-        if (st.panel) closePanel();
-        api.showSearch(">").catch(() => {});
-        return;
-      }
-      if (ctrl && e.shiftKey && (e.code === "KeyC" || e.code === "KeyP")) {
-        e.preventDefault();
-        runOnSelection("copypath");
-        return;
-      }
-      if (ctrl && !e.shiftKey && (e.code === "KeyC" || e.code === "KeyX")) {
-        e.preventDefault();
-        runOnSelection(e.code === "KeyX" ? "cut" : "copy");
-        return;
-      }
-      if (ctrl && !e.shiftKey && e.code === "KeyV") {
-        e.preventDefault();
-        if (!st.panel) pasteAt(lastPointer.x, lastPointer.y);
-        return;
-      }
-      if (e.key === "Delete") {
-        if (sel.length) deleteIds(sel, e.shiftKey);
-        return;
-      }
-      if (ctrl && e.shiftKey && (e.key === "n" || e.key === "N")) {
-        // new group (also in the desktop menu's New ▸ and the tray menu)
-        e.preventDefault();
-        useDesk.setState({ panel: null });
-        newEmptyFolder(null);
-        return;
-      }
-      if (ctrl && (e.key === "e" || e.key === "E")) {
-        // custom name / icon (items) or full settings (groups) for the selected icon
-        if (sel.length === 1) {
+      const hit = matchShortcut(e, "desktop", st.settings.shortcuts, sel.length > 0);
+      if (!hit) {
+        if (st.settings.behavior.typeToSearch && !(e.ctrlKey || e.metaKey) && !e.altKey && e.key.length === 1 && e.key.trim().length === 1) {
           e.preventDefault();
-          // a heading has no settings window: its text is edited in place
-          if (isHeadingId(sel[0])) startRename(sel[0]);
-          else useDesk.setState({ dialog: { kind: "customize", id: sel[0] } });
+          if (st.panel) closePanel();
+          api.showSearch(e.key).catch(() => {});
         }
         return;
       }
-      if (e.key === "F2") {
-        if (sel.length === 1) startRename(sel[0]);
-        return;
-      }
-      if (e.key === "F5") {
-        e.preventDefault();
-        refreshItems().catch(() => {});
-        return;
-      }
-      if (e.key === "Enter") {
-        if (sel.length === 1 && isFolderId(sel[0])) openFolder(sel[0]);
-        else sel.filter((id) => !isFolderId(id)).forEach((id) => openId(id));
-        return;
-      }
-      // arrows / Home / End walk the icons, PageUp / PageDown turn the page (interaction.ts)
-      if (handleNavKey(e)) return;
-      if (e.key === " " && !ctrl && !e.altKey && st.settings.behavior.quickLook) {
-        const id = sel.find((x) => (isFolderId(x) ? !!st.layout.folders[x] : st.itemMap.has(x)));
-        if (id && !e.repeat) {
+      switch (hit.id) {
+        case "back":
+          if (st.panel) panelBack();
+          else useDesk.setState({ selection: new Set() });
+          return;
+        case "undo":
           e.preventDefault();
-          useDesk.setState({ dialog: { kind: "quicklook", id } });
+          undo();
+          return;
+        case "redo":
+          e.preventDefault();
+          redo();
+          return;
+        case "selectAll":
+          e.preventDefault();
+          // hidden icons (double-click / View ▸) cannot be selected, so nothing is deleted unseen
+          if (!st.panel && !st.settings.behavior.showIcons) return;
+          if (st.panel) {
+            const f = st.panel.stack[st.panel.stack.length - 1];
+            useDesk.setState({ selection: new Set(st.layout.folders[f]?.children ?? []) });
+          } else {
+            const ids = Object.entries(st.layout.placements)
+              .filter(([, pl]) => pl.p === (st.pages[pl.m] ?? 0))
+              .map(([id]) => id);
+            useDesk.setState({ selection: new Set(ids) });
+          }
+          return;
+        case "menu":
+          e.preventDefault();
+          if (!st.panel) showMenuFromKeyboard(lastPointer);
+          return;
+        case "properties":
+          e.preventDefault();
+          runOnSelection("properties");
+          return;
+        case "palette":
+          e.preventDefault();
+          if (st.panel) closePanel();
+          api.showSearch(">").catch(() => {});
+          return;
+        case "copyPath":
+          e.preventDefault();
+          runOnSelection("copypath");
+          return;
+        case "copy":
+        case "cut":
+          e.preventDefault();
+          runOnSelection(hit.id);
+          return;
+        case "paste":
+          e.preventDefault();
+          if (!st.panel) pasteAt(lastPointer.x, lastPointer.y);
+          return;
+        case "delete":
+        case "deleteForGood":
+          if (sel.length) deleteIds(sel, hit.id === "deleteForGood");
+          return;
+        case "newGroup":
+          // also in the desktop menu's New ▸ and the tray menu
+          e.preventDefault();
+          useDesk.setState({ panel: null });
+          newEmptyFolder(null);
+          return;
+        case "customize":
+          // custom name / icon (items) or full settings (groups) for the selected icon
+          if (sel.length === 1) {
+            e.preventDefault();
+            // a heading has no settings window: its text is edited in place
+            if (isHeadingId(sel[0])) startRename(sel[0]);
+            else useDesk.setState({ dialog: { kind: "customize", id: sel[0] } });
+          }
+          return;
+        case "rename":
+          if (sel.length === 1) startRename(sel[0]);
+          return;
+        case "refresh":
+          e.preventDefault();
+          refreshItems().catch(() => {});
+          return;
+        case "open":
+          if (sel.length === 1 && isFolderId(sel[0])) openFolder(sel[0]);
+          else sel.filter((id) => !isFolderId(id)).forEach((id) => openId(id));
+          return;
+        case "quickLook": {
+          if (!st.settings.behavior.quickLook) return;
+          const id = sel.find((x) => (isFolderId(x) ? !!st.layout.folders[x] : st.itemMap.has(x)));
+          if (id && !e.repeat) {
+            e.preventDefault();
+            useDesk.setState({ dialog: { kind: "quicklook", id } });
+          }
+          return;
         }
-        return;
-      }
-      if (
-        st.settings.behavior.typeToSearch &&
-        !ctrl &&
-        !e.altKey &&
-        e.key.length === 1 &&
-        e.key.trim().length === 1
-      ) {
-        e.preventDefault();
-        if (st.panel) closePanel();
-        api.showSearch(e.key).catch(() => {});
+        default:
+          // arrows / Home / End walk the icons, PageUp / PageDown turn the page (interaction.ts)
+          if (handleNav(hit.id, hit.shift)) e.preventDefault();
       }
     };
     window.addEventListener("keydown", onKey);

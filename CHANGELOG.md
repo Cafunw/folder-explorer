@@ -4,6 +4,10 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+
+- *Settings ▸ Shortcuts* lists every keyboard shortcut with its keys. Press new keys to change one, turn it off or put it back to its default; shortcuts that share keys are flagged, and *Reset all* restores them all. Changes work at once, without a restart, and the default keys are the same as before.
+
 ## [0.3.7] - 2026-11-07
 
 ### Fixed

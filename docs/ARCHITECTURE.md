@@ -65,6 +65,23 @@ it layered and strips `WS_EX_TRANSPARENT`). A press on the empty desktop starts 
 selection, a right-click there opens Explorer's native desktop menu. Files dropped from other apps are handled by
 Tauri's drag-drop events (`externalDrop.ts`); other dropped data (links, text) is not taken.
 
+* **Keyboard shortcuts** (`src/shortcuts.ts`, tested): one table `SHORTCUTS` of every key the user
+  can change — id, scope (`desktop` = the desktop and the open group, one window and one `keydown`
+  handler; `quickLook`; `search`), default combos (the keys of 0.3.7) — and `matchShortcut`, which
+  the handlers ask instead of reading `e.key` (`DesktopView`'s `useKeyboard`, `useLiveKeys` for live
+  entries, Quick Look's capture listener, the search input). A combo is text in a fixed order,
+  `"Ctrl+Alt+Shift+Key"`: letters by what the key prints (the physical key when it prints no Latin
+  letter, so `ı` is I and Shift+1 is "1"), the Windows key counts as Ctrl, modifiers must match
+  exactly. `when: "selection" | "noSelection"` lets two shortcuts share a key (Ctrl+Shift+P: the
+  palette with nothing selected, "Yol olarak kopyala" with a selection); `shift: true` also matches
+  with Shift added (arrows / Home / End extend the selection; exact bindings win over that).
+  `settings.shortcuts` keeps only the changed ones (id → combos, `[]` = off, `normalizeShortcuts`:
+  known ids, valid combos, at most 4); the handlers read the store on every press, so a change in
+  *Ayarlar ▸ Kısayollar* (record a key, turn off, back to default, reset all; conflicts in a scope
+  are flagged by `shortcutConflicts`) reaches every window through `settings-changed` at once. The
+  native group / heading menus show the current key (`menuHint`). Fixed on purpose: Enter / Esc in
+  rename boxes, Esc and Tab in dialogs, Esc and Shift / Ctrl while dragging, typing to search.
+
 Wiring in `src/desktop/interaction.ts`, the pure parts (geometry, timing, zoom maths, copy / move
 rule) in `src/desktop/input.ts` (tested):
 * **Double-click on the empty desktop** (`behavior.doubleClickHide`) toggles `behavior.showIcons`
@@ -81,7 +98,7 @@ rule) in `src/desktop/input.ts` (tested):
   notch; our own `settings-changed` echo inside that window does not undo the local value
   (`keepLocalZoom`). It also works over an open panel (its icons follow the grid), not over dialogs,
   Quick Look or during a drag. Without Ctrl (or with the setting off) the wheel pages as before.
-* **Arrow keys** (`handleNavKey`, before the other desktop keys): on the desktop the nearest icon in
+* **Arrow keys** (`handleNav`, the `nav*` / `page*` shortcuts): on the desktop the nearest icon in
   that direction on the same monitor page by cell geometry (`neighbour`: blocks / spans are one
   target, an icon in the same row / column band wins), past the page edge the nearest icon of the
   next / previous page; Shift extends a box range (same page, never pages); Home / End = first / last
@@ -669,7 +686,7 @@ Group kinds / displays in the UI (`src/desktop/`):
 * **Panel** (`FolderPanel.tsx`) grows out of the group's tile; a group opened from a fence grows out
   of its own tile in the fence (`PanelState.from`), not the fence's title bar. It shows `Entry`s: `child` (normal `Tile`, full dnd), `ref` (frequent:
   a desktop item shown elsewhere; opens / previews, dragging only toasts), `live` (a live folder's
-  entry; `useLive` selection, Enter / Space / F2 / Delete, the classic menu, a drag = native OLE
+  entry; `useLive` selection, the open / Quick Look / rename / delete shortcuts, the classic menu, a drag = native OLE
   drag `start_drag_out` after closing the panel, so dropping it on our desktop moves the file
   there). Tabs: a tab bar over the grid; a click = `setActiveTab` (`replaceLayout`, no undo step),
   "+" = a new child group tab (`commit`), double-click = rename, a drop / hover on a tab header =
@@ -712,7 +729,8 @@ Group kinds / displays in the UI (`src/desktop/`):
   `{ "format": "folder-explorer-theme", "version": 1, "settings": <visual settings> }`; a full
   `export_state` file is accepted too (its visual settings are used).
 * Settings window (`src/settings/`): `SettingsView.tsx` (sections, rendered only when open),
-  `controls.tsx` (Row / Toggle / Seg / Slider / Colors / AutoColor),
+  `controls.tsx` (Row / Toggle / Seg / Slider / Colors / AutoColor; Row's `warn` colours its
+  description, e.g. a shortcut conflict),
   `previews.tsx` (CSS-only live previews: icon plate + label, selection, page indicator, group
   box, theme thumbnails), `WallpaperEditor.tsx` (edits one `WallpaperSpec`: main, night, per page).
   The previews and the desktop share the CSS helpers in `src/settings.ts` (`plateRadius`,
@@ -788,7 +806,7 @@ Group kinds / displays in the UI (`src/desktop/`):
   sends `item-opened`.
 * Quick Look (`src/desktop/QuickLook.tsx`, dialog `{ kind: "quicklook", id }`, so the desktop is
   raised while it is open): Space on the selection (`behavior.quickLook`; the first selected icon);
-  Space / Esc / a click outside closes, ←/→ walk the open group's children, a fence child's fence, or
+  Space / Esc / a click outside closes, ←/→ walk (default keys of the `quickLook` shortcuts) the open group's children, a fence child's fence, or
   the icons of the same monitor page in reading order (row, then column) and move the selection along, Enter opens. Images
   (`<img>`), video / audio (`<video>` / `<audio>` with Range requests), PDF (`<iframe>`, WebView2's
   viewer), text / code (first 256 KB with a Range request; UTF-8, UTF-16 with BOM, else
@@ -982,4 +1000,5 @@ menu. The command creates a virtual group; it does not create a .fegroup file.
   commands belong to Explorer's icon view; app icon layout remains controlled by app settings,
   Ctrl+wheel, keyboard shortcuts and the command palette.
 * Shift+F10 / menu key invokes the same native path as right-click. Existing keyboard actions
-  (Alt+Enter, Ctrl+C/X/V, F2, Delete, F5) remain available.
+  (Alt+Enter, Ctrl+C/X/V, F2, Delete, F5) remain available; all of them can be changed in
+  *Ayarlar ▸ Kısayollar* (`src/shortcuts.ts`).

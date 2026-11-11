@@ -7,6 +7,7 @@ import {
   Grid3x3,
   Image,
   Info,
+  Keyboard,
   Layers,
   MousePointerClick,
   Palette,
@@ -18,12 +19,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, emitToWindow, mediaUrl, on } from "../api";
 import { locale, t } from "../i18n";
 import { cellMetrics } from "../layout/grid";
 import { parseBuild, versionText } from "../version";
 import { ACCENTS, applyTheme, DEFAULT_SETTINGS, FOLDER_COLORS, normalizeSettings, spring } from "../settings";
+import { comboOf, formatCombo, keysOf, SHORTCUTS, shortcutConflicts, type ShortcutId, type ShortcutScope } from "../shortcuts";
 import { applyPreset, choosePreset, customLookSettings, readThemeFile, applyThemePatch, THEME_PRESETS, themeFile, visualSettings } from "../themes";
 import type { BackupInfo, IconShape, MonitorInfo, PersistedState, Settings, WallpaperSpec } from "../types";
 import { AutoColor, Colors, pct, px, Row, Seg, Slider, times, Toggle } from "./controls";
@@ -42,6 +44,7 @@ type Section =
   | "transparency"
   | "animation"
   | "behavior"
+  | "shortcuts"
   | "search"
   | "performance"
   | "backup"
@@ -57,6 +60,7 @@ const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "transparency", label: t.secTransparency, icon: Layers },
   { id: "animation", label: t.secAnimation, icon: Sparkles },
   { id: "behavior", label: t.secBehavior, icon: MousePointerClick },
+  { id: "shortcuts", label: t.secShortcuts, icon: Keyboard },
   { id: "search", label: t.secSearch, icon: Search },
   { id: "performance", label: t.secPerformance, icon: Gauge },
   { id: "backup", label: t.secBackup, icon: Archive },
@@ -151,6 +155,7 @@ export function SettingsView() {
             {section === "transparency" && <TransparencySec s={s} update={update} />}
             {section === "animation" && <AnimationSec s={s} update={update} />}
             {section === "behavior" && <BehaviorSec s={s} update={update} />}
+            {section === "shortcuts" && <ShortcutsSec s={s} update={update} />}
             {section === "search" && <SearchSec s={s} update={update} />}
             {section === "performance" && <PerformanceSec s={s} update={update} />}
             {section === "backup" && <BackupSec update={update} />}
@@ -1031,6 +1036,97 @@ function BehaviorSec({ s, update }: SecProps) {
           <Toggle on={be.checkUpdates} onChange={(v) => set({ checkUpdates: v })} />
         </Row>
       </div>
+    </>
+  );
+}
+
+const SCOPES: { scope: ShortcutScope; title: string }[] = [
+  { scope: "desktop", title: t.kbScopeDesktop },
+  { scope: "quickLook", title: t.kbScopeQuickLook },
+  { scope: "search", title: t.kbScopeSearch },
+];
+
+/** null = back to the default keys */
+const setShortcut = (update: Update, id: ShortcutId, keys: string[] | null) =>
+  update((c) => {
+    const next = { ...c.shortcuts };
+    if (keys) next[id] = keys;
+    else delete next[id];
+    return { ...c, shortcuts: next };
+  });
+
+function ShortcutsSec({ s, update }: SecProps) {
+  const [recording, setRecording] = useState<ShortcutId | null>(null);
+  const clashes = useMemo(() => shortcutConflicts(s.shortcuts), [s.shortcuts]);
+  const set = (id: ShortcutId, keys: string[] | null) => setShortcut(update, id, keys);
+
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const c = comboOf(e);
+      if (!c) return; // a modifier on its own: wait for the key
+      if (c !== "Escape") setShortcut(update, recording, [c]);
+      setRecording(null);
+    };
+    const stop = () => setRecording(null);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", stop, true);
+    window.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", stop, true);
+      window.removeEventListener("blur", stop);
+    };
+  }, [recording, update]);
+
+  return (
+    <>
+      <div className="card">
+        <Row title={t.kbResetAll} desc={clashes.size ? t.kbConflicts(clashes.size) : t.kbResetAllDesc} warn={clashes.size > 0}>
+          <button className="btn" disabled={!Object.keys(s.shortcuts).length} onClick={() => update((c) => ({ ...c, shortcuts: {} }))}>
+            {t.kbResetAllBtn}
+          </button>
+        </Row>
+      </div>
+      {SCOPES.map(({ scope, title }) => (
+        <Fragment key={scope}>
+          <Title>{title}</Title>
+          <div className="card">
+            {SHORTCUTS.filter((d) => d.scope === scope).map((d) => {
+              const keys = keysOf(d.id, s.shortcuts);
+              const others = clashes.get(d.id);
+              // PageUp / PageDown take Shift too but only turn the page
+              const grows = d.shift && d.id.startsWith("nav");
+              const note = d.when === "selection" ? t.kbWhenSelection : d.when === "noSelection" ? t.kbWhenNoSelection : grows ? t.kbShiftExtends : undefined;
+              return (
+                <Row key={d.id} title={t.kbNames[d.id]} desc={others ? t.kbConflict(others.map((o) => t.kbNames[o]).join(", ")) : note} warn={!!others}>
+                  <div className="kb-keys" aria-live="polite">
+                    {recording === d.id ? (
+                      <span className="kb-wait">{t.kbRecording}</span>
+                    ) : keys.length ? (
+                      keys.map((k) => <kbd key={k}>{formatCombo(k)}</kbd>)
+                    ) : (
+                      <span className="kb-off">{t.kbOff}</span>
+                    )}
+                  </div>
+                  <button className="btn" aria-pressed={recording === d.id} onClick={() => setRecording(recording === d.id ? null : d.id)}>
+                    {t.kbChange}
+                  </button>
+                  <button className="btn" disabled={!keys.length} onClick={() => set(d.id, [])}>
+                    {t.kbDisable}
+                  </button>
+                  <button className="btn" disabled={!(d.id in s.shortcuts)} onClick={() => set(d.id, null)}>
+                    {t.kbReset}
+                  </button>
+                </Row>
+              );
+            })}
+          </div>
+        </Fragment>
+      ))}
+      <p className="small-note">{t.kbNote}</p>
     </>
   );
 }

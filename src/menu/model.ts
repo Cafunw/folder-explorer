@@ -1,5 +1,6 @@
 // Shared desktop action payloads and OS-rendered menus for virtual headings and groups.
 import { t } from "../i18n";
+import { menuHint, type ShortcutMap } from "../shortcuts";
 import type { Placement } from "../types";
 
 export type MenuPick = {
@@ -25,9 +26,10 @@ export type OwnItem = {
   items?: OwnItem[];
 };
 
-export function headingMenu(h: { style: "title" | "divider"; align: "left" | "center"; underline?: boolean }): OwnItem[] {
+/** `keys`: settings.shortcuts, for the shortcut shown after an entry. */
+export function headingMenu(h: { style: "title" | "divider"; align: "left" | "center"; underline?: boolean }, keys: ShortcutMap = {}): OwnItem[] {
   return [
-    { id: "heading:edit", text: `${t.cm.editHeading}\tF2` },
+    { id: "heading:edit", text: `${t.cm.editHeading}${menuHint("rename", keys)}` },
     { id: "heading:align", text: t.cm.align, items: [
       { id: "heading:align:left", text: t.cm.alignLeft, radio: true, checked: h.align === "left" },
       { id: "heading:align:center", text: t.cm.alignCenter, radio: true, checked: h.align === "center" },
@@ -43,13 +45,13 @@ export function headingMenu(h: { style: "title" | "divider"; align: "left" | "ce
 }
 
 /** A group tile's or a fence's popup ("group:<action>"); a fence is always open, so it folds instead. */
-export function groupMenu(fence: boolean, collapsed = false): OwnItem[] {
+export function groupMenu(fence: boolean, collapsed = false, keys: ShortcutMap = {}): OwnItem[] {
   return [
     fence
       ? { id: "group:collapse", text: collapsed ? t.fence.expand : t.fence.collapse }
-      : { id: "group:open", text: `${t.cm.open}\t${t.cm.hintOpen}` },
-    { id: "group:rename", text: `${t.cm.rename}\t${t.cm.hintRename}` },
-    { id: "group:settings", text: `${t.cm.groupSettings}\t${t.cm.hintSettings}` },
+      : { id: "group:open", text: `${t.cm.open}${menuHint("open", keys)}` },
+    { id: "group:rename", text: `${t.cm.rename}${menuHint("rename", keys)}` },
+    { id: "group:settings", text: `${t.cm.groupSettings}${menuHint("customize", keys)}` },
     { id: "", text: "", sep: true },
     { id: "group:dissolve", text: fence ? t.fence.dissolve : t.ungroup },
     { id: "group:delete", text: t.deleteFolderWithContents },

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  arrowDir,
   dropEffect,
   fileUrlPath,
   firstLast,
@@ -105,10 +104,6 @@ describe("gridStep / listRange", () => {
   it("ranges in either direction", () => {
     expect(listRange(["a", "b", "c", "d"], 3, 1)).toEqual(["b", "c", "d"]);
     expect(listRange(["a", "b"], 0, 0)).toEqual(["a"]);
-  });
-  it("maps arrow keys", () => {
-    expect(arrowDir("ArrowUp")).toBe("up");
-    expect(arrowDir("Home")).toBeNull();
   });
 });
 

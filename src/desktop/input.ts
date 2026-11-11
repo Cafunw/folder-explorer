@@ -7,9 +7,6 @@ export type Dir = "left" | "right" | "up" | "down";
 /** An entry's cells on one monitor page: top-left column / row and span. */
 export type CellRect = { id: string; c: number; r: number; w: number; h: number };
 
-const ARROWS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-export const arrowDir = (key: string): Dir | null => ARROWS[key] ?? null;
-
 const lexLess = (a: number[], b: number[]) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
   return false;

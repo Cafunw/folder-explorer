@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { t } from "./i18n";
+import { normalizeShortcuts } from "./shortcuts";
 import type { FolderLook, IconShape, Settings, WallpaperSpec } from "./types";
 import { drawsWallpaper } from "./visual";
 
@@ -86,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
     newMenuEntry: true,
     checkUpdates: true,
   },
+  shortcuts: {},
   customLook: null,
 };
 
@@ -279,6 +281,7 @@ export function normalizeSettings(raw: unknown): Settings {
       newMenuEntry: bool(be.newMenuEntry, d.behavior.newMenuEntry),
       checkUpdates: bool(be.checkUpdates, d.behavior.checkUpdates),
     },
+    shortcuts: normalizeShortcuts(r.shortcuts),
     // only the shape is checked here: applyThemePatch drops wrong keys and clamps values when it is restored
     customLook: r.customLook && typeof r.customLook === "object" && !Array.isArray(r.customLook) ? r.customLook : null,
   };

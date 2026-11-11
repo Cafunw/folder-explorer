@@ -11,6 +11,7 @@ import { primaryGrid } from "../layout/grid";
 import { isFolderId } from "../layout/model";
 import { DEFAULT_FREQUENT_LIMIT, frequentItems } from "../layout/smart";
 import { spring, tween } from "../settings";
+import { matchShortcut } from "../shortcuts";
 import type { DesktopItem, DirPreview, ShortcutInfo } from "../types";
 import { useDialogFocus } from "../ui/dialog";
 import { openId } from "./actions";
@@ -133,11 +134,12 @@ function Card({ id }: { id: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === " " || e.key === "Escape") {
+      const key = matchShortcut(e, "quickLook", useDesk.getState().settings.shortcuts)?.id;
+      if (key === "qlClose") {
         if (!e.repeat) close();
-      } else if (e.key === "ArrowLeft") step(id, -1);
-      else if (e.key === "ArrowRight") step(id, 1);
-      else if (e.key === "Enter") {
+      } else if (key === "qlPrev") step(id, -1);
+      else if (key === "qlNext") step(id, 1);
+      else if (key === "qlOpen") {
         close();
         openId(id);
       } else return;

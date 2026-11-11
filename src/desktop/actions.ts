@@ -284,7 +284,7 @@ export async function showItemMenu(id: string, at?: [number, number]) {
     if (!h) return;
     set({ selection: new Set([id]) });
     try {
-      const chosen = await api.nativeMenu(headingMenu(h), at ?? null);
+      const chosen = await api.nativeMenu(headingMenu(h, get().settings.shortcuts), at ?? null);
       if (chosen) headingAction(chosen.slice("heading:".length), id);
     } catch (e) {
       console.warn("heading menu", e);
@@ -297,7 +297,7 @@ export async function showItemMenu(id: string, at?: [number, number]) {
     if (!f) return;
     set({ selection: new Set([id]) });
     try {
-      const chosen = await api.nativeMenu(groupMenu(isFence(layout, id), f.collapsed), at ?? null);
+      const chosen = await api.nativeMenu(groupMenu(isFence(layout, id), f.collapsed, get().settings.shortcuts), at ?? null);
       if (chosen) groupAction(chosen.slice("group:".length), id);
     } catch (e) {
       console.warn("group menu", e);

@@ -733,3 +733,42 @@
   font-weight: 600;
   color: var(--accent);
 }
+
+/* ------------------------------------------------------------ shortcuts */
+
+.row-desc[data-warn] {
+  color: #f59e0b;
+}
+
+.kb-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 96px;
+}
+
+.kb-keys kbd {
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  white-space: nowrap;
+}
+
+.kb-off,
+.kb-wait {
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.kb-wait {
+  color: var(--accent);
+}
+
+.row > .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+}

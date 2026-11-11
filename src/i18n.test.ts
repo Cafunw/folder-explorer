@@ -9,8 +9,6 @@ afterAll(() => setLanguage("en"));
 // the same in both languages on purpose: names, symbols, key names
 const SAME = new Set([
   "appName",
-  "cm.hintRename",
-  "cm.hintOpen",
   "groupWeb",
   "styleIos",
   "styleAndroid",
@@ -24,7 +22,7 @@ const SAME = new Set([
   "grp.useHello",
 ]);
 // functions whose arguments are text; every other one gets numbers (and a boolean second)
-const TEXT_ARGS = new Set(["openWithApp", "webSearch", "ql.fileOfType", "grp.helloMessage"]);
+const TEXT_ARGS = new Set(["openWithApp", "webSearch", "ql.fileOfType", "grp.helloMessage", "kbConflict"]);
 const samples = (path: string): unknown[][] =>
   TEXT_ARGS.has(path) ? [["pdf"], [""]] : [[0, false], [1, true], [2, false], [12, true]];
 
