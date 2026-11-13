@@ -189,7 +189,10 @@ treat it as the desktop.
 * `raise_desktop(true)` enters raised mode on demand until another window becomes foreground (a
   1.5 s grace period after the raise ignores the foreground churn when a menu closes). The UI
   raises whenever a folder panel or settings dialog opens (any way: click, group right-click, tray,
-  Ctrl+Shift+N, search) and lowers again when the last one closes.
+  Ctrl+Shift+N, search) and lowers again when the last one closes. `drop_stale_raise` checks the
+  same rule from the z-order guard and the keep-alive too (and once right after the grace): a raise
+  can land while another app is already in front (raise / lower calls run on blocking threads and
+  may cross), and then no foreground change would ever lower the desktop again.
 * Non-client area is suppressed (`WM_NCCALCSIZE`/`WM_NCPAINT`/`WM_NCACTIVATE`), otherwise
   Windows paints a caption into the transparent window on activation.
 * Never minimizable (strip `WS_MINIMIZEBOX`, ignore `SC_MINIMIZE`).

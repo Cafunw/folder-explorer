@@ -8,6 +8,10 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 
 - *Settings ▸ Shortcuts* lists every keyboard shortcut with its keys. Press new keys to change one, turn it off or put it back to its default; shortcuts that share keys are flagged, and *Reset all* restores them all. Changes work at once, without a restart, and the default keys are the same as before.
 
+### Fixed
+
+- The desktop no longer stays in front of your apps after Alt+Tab, with its icons drawn over the window you switched to. It goes back behind them within a second and a half.
+
 ## [0.3.7] - 2026-11-07
 
 ### Fixed

@@ -738,6 +738,7 @@ fn misplaced() -> bool {
 
 /// Put us back directly above Progman if we are anywhere else.
 pub fn ensure_z() {
+    drop_stale_raise();
     if !guard_active() || is_raised() {
         return;
     }
@@ -777,6 +778,8 @@ pub fn set_raised(raised: bool, focus: bool) {
             if focus {
                 let _ = SetForegroundWindow(h);
             }
+            // the guard looks again once the grace is over (see `drop_stale_raise`)
+            kick(0, RAISE_GRACE_MS + 100);
         } else {
             place_bottom(h);
         }
@@ -790,6 +793,32 @@ pub fn set_raised(raised: bool, focus: bool) {
         }
         let _ = app.emit("desktop-raised", Raised { raised });
     }
+}
+
+/// Windows hands the foreground around for a moment when a menu closes: a fresh raise gets this long
+/// before another window in front counts as "the user moved on".
+const RAISE_GRACE_MS: u64 = 1500;
+
+/// Raised = over the apps only while the desktop is in front. Checked on every foreground change and
+/// by the guard: a raise can also land while another app is already in front (raise / lower calls
+/// that crossed, a raise that could not take the foreground), and then no foreground change follows.
+fn drop_stale_raise() {
+    if !is_raised() {
+        return;
+    }
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.is_invalid() {
+        return;
+    }
+    let age = now_ms().saturating_sub(RAISED_AT.load(Ordering::SeqCst));
+    if raise_is_stale(age, is_own_window(fg), &class_name(fg)) {
+        set_raised(false, false);
+    }
+}
+
+/// Another app (not ours, not the shell's desktop or UI) is in front and the grace is over.
+fn raise_is_stale(age_ms: u64, own: bool, class: &str) -> bool {
+    age_ms > RAISE_GRACE_MS && !own && class != "WorkerW" && class != "Progman" && !is_shell_ui_class(class)
 }
 
 const SHELL_UI_CLASSES: &[&str] = &[
@@ -916,6 +945,7 @@ struct Fixes {
 
 /// One check: shown, not minimized, directly above Progman.
 fn guard_tick(fixes: &mut Fixes) {
+    drop_stale_raise();
     if !guard_active() {
         return;
     }
@@ -1157,11 +1187,7 @@ fn on_foreground(hwnd: HWND, id_object: i32) {
         // Start menu, taskbar, Alt+Tab, Windows' own context menu… keep the current state.
         kick(0, 0);
     } else {
-        // Windows hands the foreground around for a moment when a menu closes; give a fresh raise
-        // time to settle before treating another window in front as "the user moved on".
-        if is_raised() && now_ms().saturating_sub(RAISED_AT.load(Ordering::SeqCst)) > 1500 {
-            set_raised(false, false);
-        }
+        drop_stale_raise();
         kick(100, 0);
     }
 }
@@ -1567,6 +1593,16 @@ pub fn scale_factor(app: &AppHandle) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_raise_ends_once_another_app_has_been_in_front_past_the_grace() {
+        assert!(!raise_is_stale(RAISE_GRACE_MS, false, "Chrome_WidgetWin_1"), "menus closing hand the foreground around");
+        assert!(raise_is_stale(RAISE_GRACE_MS + 1, false, "Chrome_WidgetWin_1"));
+        assert!(!raise_is_stale(10_000, true, "Tauri Window"), "our own window in front");
+        for shell in ["Progman", "WorkerW", "Shell_TrayWnd", "#32768", "Credential Dialog Xaml Host"] {
+            assert!(!raise_is_stale(10_000, false, shell), "{shell}");
+        }
+    }
 
     #[test]
     fn the_window_reaches_the_right_edge_and_stays_short_of_the_bottom() {
