@@ -21,9 +21,6 @@ import {
 import { pagePos } from "./registry";
 import { useAnimation, useDesk } from "./store";
 
-/** Draw the Windows wallpaper ourselves (off: the transparent window shows the real one). */
-const drawWindowsWallpaper = false;
-
 const SIZE: Record<WallpaperInfo["position"], { size: string; repeat: string }> = {
   fill: { size: "cover", repeat: "no-repeat" },
   fit: { size: "contain", repeat: "no-repeat" },
@@ -45,7 +42,8 @@ const nightOf = (clock: boolean | null, wp: Settings["wallpaper"]) =>
 /**
  * One monitor's wallpaper: the spec of its current page (own > night > main), cross-faded when it
  * changes, drifting with the page (parallax) when we paint it. "windows" = nothing painted (the
- * transparent window shows the real wallpaper), only the dim layer.
+ * transparent window shows the real wallpaper), only the dim layer; while the desktop is in front of
+ * the apps Windows' picture is painted (or, under a live wallpaper, acrylic hides them).
  */
 export function Wallpaper({ g, span }: { g: GridInfo; span: Span }) {
   const wp = useDesk((s) => s.settings.wallpaper);
@@ -55,9 +53,10 @@ export function Wallpaper({ g, span }: { g: GridInfo; span: Span }) {
   const info = useDesk((s) => s.wallpapers.find((w) => w.monitorId === g.monitorId) ?? s.wallpapers[0]);
   const quiet = useDesk((s) => s.quiet.game || s.quiet.battery);
   const clock = useClock((c) => c.night);
+  const over = useDesk(inFront);
 
   const { key, spec } = wallpaperFor(wp, g.monitorId, page, nightOf(clock, wp));
-  const painted = drawsWallpaper(spec, info?.live) || drawWindowsWallpaper;
+  const painted = drawsWallpaper(spec, info?.live, over);
   const total = Math.max(pages, page + 1);
   // the same for every spec, so the old and the new picture move together while they cross-fade
   const step = animation.parallax ? parallaxStep(g.width, total) : 0;
@@ -81,7 +80,8 @@ export function Wallpaper({ g, span }: { g: GridInfo; span: Span }) {
     };
   }, [pos, step]);
 
-  const fade = quiet || animation.reduceMotion ? 0 : 0.45 / animation.speed;
+  // in front of the apps the picture is there at once, not faded in over them
+  const fade = quiet || animation.reduceMotion || over ? 0 : 0.45 / animation.speed;
   const shown = painted || spec.dim > 0;
   return (
     <div ref={box} className="wallpaper" style={{ left: g.left, top: g.top, width: g.width, height: g.height }}>
@@ -278,14 +278,21 @@ export function WallpaperSync() {
   return null;
 }
 
+/**
+ * The desktop is (about to be) in front of the apps: a group or dialog is open (it asks to be raised
+ * as it opens) or Rust raised it (tray).
+ */
+const inFront = (s: ReturnType<typeof useDesk.getState>) => s.raised || !!s.panel || !!s.dialog;
+
 /** Windows' acrylic behind the window while a monitor shows a blurred "windows" wallpaper under a live one. */
 function useBackdropBlur() {
   const clock = useClock((c) => c.night);
   const on = useDesk((s) => {
     const wp = s.settings.wallpaper;
+    const over = inFront(s);
     return Object.values(s.grids).some((g) => {
       const info = s.wallpapers.find((w) => w.monitorId === g.monitorId) ?? s.wallpapers[0];
-      return blursBehind(wallpaperFor(wp, g.monitorId, s.pages[g.monitorId] ?? 0, nightOf(clock, wp)).spec, info?.live);
+      return blursBehind(wallpaperFor(wp, g.monitorId, s.pages[g.monitorId] ?? 0, nightOf(clock, wp)).spec, info?.live, over);
     });
   });
   useEffect(() => {

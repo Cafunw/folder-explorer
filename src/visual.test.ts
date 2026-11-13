@@ -110,6 +110,15 @@ describe("wallpaper choice", () => {
     expect(blursBehind({ ...blurred, source: "image" }, true)).toBe(false);
   });
 
+  it("hides the apps behind the desktop while it is in front of them (a group or dialog is open)", () => {
+    const windows = normalizeSettings({ wallpaper: { source: "windows" } }).wallpaper;
+    expect(drawsWallpaper(windows, false, true)).toBe(true); // Windows' picture, painted by us
+    expect(drawsWallpaper(windows, true, true)).toBe(false); // a live one can't be painted...
+    expect(blursBehind(windows, true, true)).toBe(true); // ...so Windows blurs what is behind
+    expect(blursBehind(windows, false, true)).toBe(false);
+    expect(drawsWallpaper(windows)).toBe(false); // behind the apps: transparent, as before
+  });
+
   it("places Windows' wallpaper like Windows does", () => {
     const box = { x: 0, y: 0, w: 1920, h: 1080 };
     // a 1000 × 1000 image on a 1920 × 1080 monitor

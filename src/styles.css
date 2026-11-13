@@ -125,6 +125,12 @@ textarea {
   inset: 0;
 }
 
+/* an iOS-style group is open: the desktop's icons give way (fading like View ▸ Show desktop icons) */
+.desktop-root:has(.panel-overlay[data-hide-icons]) .monitor .page-track,
+.desktop-root:has(.panel-overlay[data-hide-icons]) .monitor .page-dots {
+  opacity: 0;
+}
+
 .page {
   position: absolute;
   top: 0;

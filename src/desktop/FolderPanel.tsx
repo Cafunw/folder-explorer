@@ -205,9 +205,11 @@ function PanelCard({
     : null;
   // open style (zoom / spring / flip / blur / fade; the group's own first): closing mirrors it
   const open = panelMotion(openStyleOf(settings, { openStyle: ownOpenStyle }, quiet), settings, from, cardRadius);
+  // still shown while it closes: the desktop's icons come back as it starts to
+  const closing = useDesk((s) => !s.panel);
 
   return (
-    <motion.div className="panel-overlay" style={{ zIndex: 30 }}>
+    <motion.div className="panel-overlay" style={{ zIndex: 30 }} data-hide-icons={style === "ios" && !closing ? "" : undefined}>
       <motion.div
         className="panel-overlay"
         initial={{ opacity: 0 }}

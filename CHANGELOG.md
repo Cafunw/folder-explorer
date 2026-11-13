@@ -11,6 +11,7 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 ### Fixed
 
 - The desktop no longer stays in front of your apps after Alt+Tab, with its icons drawn over the window you switched to. It goes back behind them within a second and a half.
+- With the *Windows* wallpaper source, an open group or dialog no longer shows your apps and every desktop icon through it. What is behind is blurred (a live wallpaper) or covered by Windows' picture, and the desktop's icons fade out while an iOS-style group is open.
 
 ## [0.3.7] - 2026-11-07
 
