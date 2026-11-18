@@ -7,6 +7,7 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 ### Added
 
 - *Settings ▸ Shortcuts* lists every keyboard shortcut with its keys. Press new keys to change one, turn it off or put it back to its default; shortcuts that share keys are flagged, and *Reset all* restores them all. Changes work at once, without a restart, and the default keys are the same as before.
+- *Settings ▸ Labels ▸ Show sizes* writes the size under each icon: a file's own size, everything inside a folder, what the Recycle Bin holds and the total of a group (a live group: its folder). Folder sizes are worked out in the background and never download OneDrive files. Off by default.
 
 ### Fixed
 
