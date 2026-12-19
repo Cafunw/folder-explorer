@@ -5,8 +5,17 @@ use super::grid::*;
 use super::model::*;
 use super::types::*;
 
+/// The box sits this far inside its cells.
+pub const FENCE_INSET: f64 = 4.0;
+pub const FENCE_TITLE: f64 = 28.0;
+/// Padding of the children grid inside the body.
+pub const FENCE_PAD_X: f64 = 4.0;
+pub const FENCE_PAD_Y: f64 = 2.0;
+
 /// Sizes (columns, rows) a new fence tries, largest first.
 pub const FENCE_SIZES: [(i32, i32); 3] = [DEFAULT_FENCE_SIZE, (2, 2), (2, 1)];
+pub const HEADING_WIDTH: i32 = 3;
+pub const DIVIDER_MAX_WIDTH: i32 = 6;
 
 /// A group with display "fence" that sits on the desktop.
 pub fn is_fence(l: &Layout, id: &str) -> bool {
@@ -26,7 +35,102 @@ pub fn fence_of<'a>(l: &'a Layout, id: &str) -> Option<&'a str> {
     is_fence(l, &f.id).then_some(f.id.as_str())
 }
 
+// ---------------------------------------------------------------- geometry
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FenceGeometry {
+    /// the box, relative to the monitor surface
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// top of the body (below the title bar), relative to the monitor surface
+    pub body_y: f64,
+    pub body_h: f64,
+    /// the children grid
+    pub cols: i32,
+    pub cell_w: f64,
+    pub cell_h: f64,
+}
+
+pub fn fence_geometry(g: &GridInfo, pl: &Placement, collapsed: bool) -> FenceGeometry {
+    let (x, y) = cell_xy(g, pl.c, pl.r);
+    let w = f64::from(pl.cols()) * g.cell_w - FENCE_INSET * 2.0;
+    let full = f64::from(pl.rows()) * g.cell_h - FENCE_INSET * 2.0;
+    let h = if collapsed { full.min(FENCE_TITLE) } else { full };
+    let inner = (w - FENCE_PAD_X * 2.0).max(1.0);
+    let cols = round_half_up(inner / g.cell_w).max(1.0);
+    FenceGeometry {
+        x: x + FENCE_INSET,
+        y: y + FENCE_INSET,
+        w,
+        h,
+        body_y: y + FENCE_INSET + FENCE_TITLE,
+        body_h: (h - FENCE_TITLE).max(0.0),
+        cols: cols as i32,
+        cell_w: inner / cols,
+        cell_h: g.cell_h,
+    }
+}
+
+/// Height of a fence's children grid with `count` children.
+pub fn fence_content_height(geo: &FenceGeometry, count: usize) -> f64 {
+    count.div_ceil(geo.cols as usize) as f64 * geo.cell_h + FENCE_PAD_Y * 2.0
+}
+
+/// Top-left of child slot `i`, relative to the children grid (scrolling included).
+pub fn fence_slot_xy(geo: &FenceGeometry, i: usize) -> (f64, f64) {
+    let cols = geo.cols as usize;
+    (FENCE_PAD_X + (i % cols) as f64 * geo.cell_w, FENCE_PAD_Y + (i / cols) as f64 * geo.cell_h)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub col: i32,
+    pub row: i32,
+    pub slot: usize,
+}
+
+/// The slot under a point of a children grid of `count` items plus one free slot; `bx` / `by` are
+/// measured from the grid's first cell (scrolling included).
+pub fn slot_at(bx: f64, by: f64, cols: i32, cell_w: f64, cell_h: f64, count: usize) -> Slot {
+    let col = ((bx / cell_w).floor() as i32).max(0).min(cols - 1);
+    let row = ((by / cell_h).floor() as i32).max(0);
+    let slot = (i64::from(row) * i64::from(cols) + i64::from(col)).max(0) as usize;
+    Slot { col, row, slot: slot.min(count) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FencePart {
+    Title,
+    Body,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FenceHit {
+    pub part: FencePart,
+    /// the point in children-grid coordinates
+    pub bx: f64,
+    pub by: f64,
+}
+
+/// Where a point (relative to the monitor surface) falls in a fence: the title bar (also the margin
+/// around the box and a collapsed body) or the body.
+pub fn fence_hit(geo: &FenceGeometry, lx: f64, ly: f64, scroll_top: f64) -> FenceHit {
+    let body = geo.body_h > 0.0 && ly >= geo.body_y;
+    FenceHit {
+        part: if body { FencePart::Body } else { FencePart::Title },
+        bx: lx - geo.x - FENCE_PAD_X,
+        by: ly - geo.body_y - FENCE_PAD_Y + scroll_top,
+    }
+}
+
 // ---------------------------------------------------------------- placement
+
+/// The nearest whole number within lo..hi (`hi` wins when they cross).
+fn snap(v: f64, lo: i32, hi: i32) -> i32 {
+    (round_half_up(v) as i32).max(lo).min(hi)
+}
 
 /// Where a new block goes for a click on `cell`: the first of `sizes` that fits with the clicked
 /// cell inside it (the cell as its top-left corner first, else shifted left / up), else the
@@ -51,6 +155,12 @@ pub fn block_near(occ: &Occupancy, grids: &GridMap, cell: &Placement, sizes: &[(
     nearest_free(occ, grids, &with_span(&at, first.0, first.1))
 }
 
+/// Free cells on `pl`'s row from `pl` to the right (0 when `pl` is taken), at most `max`.
+pub fn free_run(occ: &Occupancy, g: &GridInfo, pl: &Placement, max: i32) -> i32 {
+    let free = |n: &i32| pl.c + n < g.cols && !occ.contains_key(&cell_key(&pl.m, pl.p, pl.c + n, pl.r));
+    (0..max).take_while(free).count() as i32
+}
+
 /// A new empty group shown as a fence near `cell` (see `block_near`). Returns the layout and the
 /// group's id.
 pub fn create_fence_at(
@@ -63,12 +173,77 @@ pub fn create_fence_at(
     let pl = block_near(&occupancy(l0, &[]), grids, cell, &FENCE_SIZES);
     // the block is free, so the group's single cell lands on its top-left corner; without items
     // there is no arrival time to note
-    let (mut l, id) = create_folder_at(l0, grids, &pl, name, color, &[], 0);
+    let (mut l, id) = create_folder_at(l0, grids, FolderSpot::Cell(&pl), name, color, &[], 0);
     if let Some(f) = l.folders.get_mut(&id) {
         f.display = Some(GroupDisplay::Fence);
     }
     l.placements.insert(id.clone(), pl);
     (l, id)
+}
+
+/// A new heading (3 cells wide where that fits) or divider (the free run to the right, up to 6
+/// cells) at `cell`; a shorter one when less is free, the nearest free spot when the cell is taken.
+/// Returns the layout and the heading's id.
+pub fn create_heading_near(
+    l0: &Layout,
+    grids: &GridMap,
+    cell: &Placement,
+    style: HeadingStyle,
+) -> (Layout, String) {
+    let width = if style == HeadingStyle::Divider { DIVIDER_MAX_WIDTH } else { HEADING_WIDTH };
+    let at = match grids.get(&cell.m).or_else(|| primary_grid(grids)) {
+        Some(g) => {
+            let at = Placement::new(&g.monitor_id, cell.p, cell.c, cell.r);
+            let max = width.min(g.cols);
+            let run = free_run(&occupancy(l0, &[]), g, &at, max);
+            with_span(&at, if run == 0 { max } else { run }, 1)
+        }
+        None => with_span(cell, width, 1),
+    };
+    create_heading_at(l0, grids, &HeadingPatch { style: Some(style), ..Default::default() }, &at)
+}
+
+/// Where a moved block lands when its top-left corner is held at (lx, ly) on monitor `g`'s
+/// surface, page `page`: the nearest cell (kept on the grid), else the nearest spot where the whole
+/// block fits: what `move_to_cell` will do on the drop.
+pub fn snap_move(
+    l: &Layout,
+    grids: &GridMap,
+    id: &str,
+    g: &GridInfo,
+    page: i32,
+    lx: f64,
+    ly: f64,
+) -> Option<Placement> {
+    let (w, h) = span_of(l.placements.get(id)?);
+    let c = snap((lx - g.origin_x) / g.cell_w, 0, (g.cols - w).max(0));
+    let r = snap((ly - g.origin_y) / g.cell_h, 0, (g.rows - h).max(0));
+    let want = with_span(&Placement::new(&g.monitor_id, page, c, r), w, h);
+    let occ = occupancy(l, &[id.to_string()]);
+    Some(if can_place(&occ, grids, &want, None) { want } else { nearest_free(&occ, grids, &want) })
+}
+
+/// Size (columns, rows) of a block whose bottom-right handle is dragged to (lx, ly) on its
+/// monitor's surface: whole cells, at least 1 × 1, kept on the grid (`width_only`: the height
+/// stays). None when the block would cover another entry.
+pub fn snap_resize(
+    l: &Layout,
+    grids: &GridMap,
+    id: &str,
+    lx: f64,
+    ly: f64,
+    width_only: bool,
+) -> Option<(i32, i32)> {
+    let pl = l.placements.get(id)?;
+    let g = grids.get(&pl.m)?;
+    let cur = span_of(pl);
+    let (x, y) = cell_xy(g, pl.c, pl.r);
+    let w = snap((lx - x) / g.cell_w, 1, (g.cols - pl.c).max(1));
+    let h = if width_only { cur.1 } else { snap((ly - y) / g.cell_h, 1, (g.rows - pl.r).max(1)) };
+    if (w, h) == cur {
+        return Some(cur);
+    }
+    resize_span(l, grids, id, w, h).map(|_| (w, h))
 }
 
 /// Fold a fence to its title bar or open it again (its cells stay reserved). None when it already
@@ -129,6 +304,59 @@ mod tests {
         l.placements.insert("v:f".into(), at(0, 2, 1, 3, 2));
         l.placements.insert("x".into(), at(0, 0, 0, 1, 1));
         l
+    }
+
+    // ---------- fence geometry
+
+    #[test]
+    fn covers_its_cells_minus_the_inset_one_children_column_per_cell() {
+        let geo = fence_geometry(&g(), &at(0, 2, 1, 3, 2), false);
+        assert_eq!(geo.x, 200.0 + FENCE_INSET);
+        assert_eq!(geo.y, 100.0 + FENCE_INSET);
+        assert_eq!(geo.w, 300.0 - FENCE_INSET * 2.0);
+        assert_eq!(geo.h, 200.0 - FENCE_INSET * 2.0);
+        assert_eq!(geo.body_y, geo.y + FENCE_TITLE);
+        assert_eq!(geo.body_h, geo.h - FENCE_TITLE);
+        assert_eq!(geo.cols, 3);
+        assert!((geo.cell_w * f64::from(geo.cols) - (geo.w - FENCE_PAD_X * 2.0)).abs() < 0.005);
+    }
+
+    #[test]
+    fn a_collapsed_fence_is_only_its_title_bar() {
+        let geo = fence_geometry(&g(), &at(0, 0, 0, 2, 2), true);
+        assert_eq!(geo.h, FENCE_TITLE);
+        assert_eq!(geo.body_h, 0.0);
+    }
+
+    #[test]
+    fn lays_children_out_row_by_row_and_sizes_the_scroll_content() {
+        let geo = fence_geometry(&g(), &at(0, 0, 0, 3, 2), false);
+        assert_eq!(fence_slot_xy(&geo, 0), (FENCE_PAD_X, FENCE_PAD_Y));
+        assert_eq!(fence_slot_xy(&geo, 4), (FENCE_PAD_X + geo.cell_w, FENCE_PAD_Y + geo.cell_h));
+        assert_eq!(fence_content_height(&geo, 7), 3.0 * geo.cell_h + FENCE_PAD_Y * 2.0);
+        assert_eq!(fence_content_height(&geo, 0), FENCE_PAD_Y * 2.0);
+    }
+
+    // ---------- hit testing inside a fence
+
+    #[test]
+    fn title_bar_vs_body_in_children_grid_coordinates_with_scrolling() {
+        let geo = fence_geometry(&g(), &at(0, 2, 1, 3, 2), false);
+        assert_eq!(fence_hit(&geo, 250.0, geo.y + 5.0, 0.0).part, FencePart::Title);
+        let hit = fence_hit(&geo, geo.x + FENCE_PAD_X + 10.0, geo.body_y + FENCE_PAD_Y + 20.0, 40.0);
+        assert_eq!(hit, FenceHit { part: FencePart::Body, bx: 10.0, by: 60.0 });
+        let collapsed = fence_geometry(&g(), &at(0, 2, 1, 3, 2), true);
+        assert_eq!(fence_hit(&collapsed, 250.0, 250.0, 0.0).part, FencePart::Title);
+    }
+
+    #[test]
+    fn slots_clamped_to_the_columns_never_past_the_end() {
+        let slot = |bx, by, count| slot_at(bx, by, 3, 100.0, 100.0, count);
+        assert_eq!(slot(150.0, 20.0, 5), Slot { col: 1, row: 0, slot: 1 });
+        assert_eq!(slot(350.0, 120.0, 5), Slot { col: 2, row: 1, slot: 5 });
+        assert_eq!(slot(-20.0, -5.0, 5), Slot { col: 0, row: 0, slot: 0 });
+        assert_eq!(slot(50.0, 900.0, 5).slot, 5);
+        assert_eq!(slot(50.0, 50.0, 0).slot, 0);
     }
 
     // ---------- fence queries
@@ -199,6 +427,31 @@ mod tests {
     }
 
     #[test]
+    fn headings_are_3_cells_wide_dividers_take_the_free_run_up_to_6() {
+        let mut l = empty_layout();
+        l.placements.insert("x".into(), at(0, 6, 0, 1, 1));
+        let occ = occupancy(&l, &[]);
+        assert_eq!(free_run(&occ, &g(), &at(0, 1, 0, 1, 1), 9), 5);
+        assert_eq!(free_run(&occ, &g(), &at(0, 6, 0, 1, 1), 9), 0);
+
+        let near = |c, r, style| {
+            let (l, id) = create_heading_near(&l, &grids(), &at(0, c, r, 1, 1), style);
+            (l.headings[&id].clone(), l.placements[&id].clone(), id)
+        };
+        let (h, pl, id) = near(1, 0, HeadingStyle::Title);
+        let want =
+            Heading { id, text: "".into(), style: HeadingStyle::Title, align: HeadingAlign::Left, underline: None };
+        assert_eq!(h, want);
+        assert_eq!(pl, at(0, 1, 0, 3, 1));
+        assert_eq!(near(0, 1, HeadingStyle::Divider).1, at(0, 0, 1, 6, 1));
+        assert_eq!(near(4, 0, HeadingStyle::Divider).1, at(0, 4, 0, 2, 1));
+
+        let moved = near(6, 0, HeadingStyle::Title).1;
+        assert_eq!(moved.w, Some(3));
+        assert!(moved.c + 3 <= 6 || moved.c > 6 || moved.r != 0);
+    }
+
+    #[test]
     fn underline_is_kept_only_when_on() {
         let raw = json!({
             "headings": {
@@ -210,5 +463,40 @@ mod tests {
         let l = normalize_layout(&raw, "Group");
         assert_eq!(l.headings["h:1"].underline, Some(true));
         assert_eq!(l.headings["h:2"].underline, None);
+    }
+
+    // ---------- moving and resizing blocks
+
+    #[test]
+    fn snaps_the_held_corner_to_the_nearest_cell_and_keeps_the_block_on_the_grid() {
+        let l = with_fence();
+        let snapped = |page, lx, ly| snap_move(&l, &grids(), "v:f", &g(), page, lx, ly).unwrap();
+        assert_eq!(snapped(0, 640.0, 260.0), at(0, 6, 3, 3, 2));
+        assert_eq!(snapped(0, 990.0, 590.0), at(0, 7, 4, 3, 2));
+        assert_eq!(snapped(1, -50.0, -50.0), at(1, 0, 0, 3, 2));
+    }
+
+    #[test]
+    fn over_taken_cells_it_shows_where_the_drop_will_really_land() {
+        let l = with_fence();
+        let to = snap_move(&l, &grids(), "v:f", &g(), 0, 0.0, 0.0).unwrap();
+        assert_eq!(span_of(&to), (3, 2));
+        assert_ne!((to.c, to.r), (0, 0));
+        let moved = move_to_cell(&l, &grids(), &["v:f".into()], "v:f", &with_span(&to, 1, 1), None, 0);
+        assert_eq!(moved.placements["v:f"], to);
+    }
+
+    #[test]
+    fn resizes_by_whole_cells_and_refuses_covering_other_entries() {
+        let mut l = with_fence();
+        l.placements.insert("y".into(), at(0, 6, 1, 1, 1));
+        let resized = |id: &str, lx, ly, width_only| snap_resize(&l, &grids(), id, lx, ly, width_only);
+        // the handle (bottom-right corner) is dragged
+        assert_eq!(resized("v:f", 200.0 + 4.0 * 100.0 - 30.0, 100.0 + 3.0 * 100.0 + 20.0, false), Some((4, 3)));
+        assert_eq!(resized("v:f", 200.0 + 5.0 * 100.0, 300.0, false), None);
+        assert_eq!(resized("v:f", 150.0, 50.0, false), Some((1, 1)));
+        assert_eq!(resized("v:f", 5000.0, 5000.0, false), None);
+        assert_eq!(resized("v:f", 500.0, 999.0, true), Some((3, 2)));
+        assert_eq!(resized("nope", 0.0, 0.0, false), None);
     }
 }

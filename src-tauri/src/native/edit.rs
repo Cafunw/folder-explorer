@@ -3,6 +3,7 @@
 //! the empty desktop or "Done" ends it.
 
 use super::anim::{Curve, Motion};
+use super::content::is_only_shown;
 use super::desk::{Desk, Do};
 use super::grid::{self, GridInfo};
 use super::model::{is_folder_id, is_heading_id};
@@ -154,7 +155,7 @@ impl Desk {
 
     /// Degrees an entry is turned right now.
     pub fn wiggle_of(&self, id: &str) -> f64 {
-        if self.editing() && !self.fx.calm {
+        if self.editing() && !self.fx.calm && !is_only_shown(id) {
             wiggle(id, self.fx.editing.drawn)
         } else {
             0.0
@@ -177,7 +178,7 @@ impl Desk {
         if is_folder_id(id) || is_heading_id(id) {
             return Some(Badge::Remove);
         }
-        self.item(id).filter(|i| i.kind != "system").map(|_| Badge::Delete)
+        self.item(id).filter(|i| i.kind != "system" && !is_only_shown(id)).map(|_| Badge::Delete)
     }
 
     /// Badge of an icon whose box is `icon` (CSS px).
@@ -193,6 +194,9 @@ impl Desk {
         }
         let hit = |icon: RectF| Self::badge_box(icon).inset(-2.0).contains(x, y);
         if in_panel {
+            if self.fan().is_some() {
+                return None;
+            }
             let (g, scroll) = (self.panel_geometry()?, self.panel.as_ref()?.scroll);
             let at = |i: usize| {
                 let (sx, sy) = g.slot(i, scroll);
@@ -200,7 +204,23 @@ impl Desk {
             };
             return self.panel_entries().into_iter().enumerate().find(|(i, id)| hit(at(*i)) && self.badge_of(id).is_some()).map(|e| e.1);
         }
-        self.layout.placements.keys().find(|id| self.icon_box(id).is_some_and(hit) && self.badge_of(id).is_some()).cloned()
+        let shown = |id: &str| self.layout.placements.get(id).is_some_and(|pl| pl.p == self.page(&pl.m));
+        let d = self.fx.editing.badges.as_ref().map_or(20.0, |b| b.0 / self.look.k);
+        let on_block = |id: &str| self.block_badge(id).filter(|_| shown(id)).is_some_and(|(bx, by)| RectF::new(bx, by, d, d).inset(-2.0).contains(x, y));
+        let mut inside = Vec::new();
+        for id in self.layout.placements.keys() {
+            if super::blocks::is_block(&self.layout, id) {
+                if on_block(id) {
+                    return Some(id.clone());
+                }
+                if !is_heading_id(id) && shown(id) {
+                    inside.extend(self.fence_entries(id));
+                }
+            } else if self.icon_box(id).is_some_and(hit) && self.badge_of(id).is_some() {
+                return Some(id.clone());
+            }
+        }
+        inside.into_iter().find(|id| self.icon_box(id).is_some_and(hit) && self.badge_of(id).is_some())
     }
 
     pub fn press_badge(&mut self, id: &str) {
@@ -229,11 +249,25 @@ impl Desk {
     pub fn draw_badge(&self, c: &mut Canvas, id: &str, icon: RectF, fade: f64) {
         let (Some(kind), Some((_, both))) = (self.badge_of(id), self.fx.editing.badges.as_ref()) else { return };
         let k = self.look.k;
-        let age = ((self.fx.now - self.fx.editing.since) / BADGE_MS).clamp(0.0, 1.0);
-        let grown = if self.fx.calm { 1.0 } else { 1.0 - (1.0 - age) * (1.0 - age) };
+        let grown = self.badge_grown();
         let b = &both[(kind == Badge::Remove) as usize];
         let at = Self::badge_box(icon);
-        let (cx, cy) = ((at.x + at.w / 2.0) * k, (at.y + at.h / 2.0) * k);
+        self.put_badge(c, b, ((at.x + at.w / 2.0) * k, (at.y + at.h / 2.0) * k), grown, fade);
+    }
+
+    /// The badge of a fence or heading, its corner at `x`, `y`.
+    pub fn draw_badge_at(&self, c: &mut Canvas, id: &str, x: f64, y: f64, fade: f64) {
+        let (Some(kind), Some((d, both))) = (self.badge_of(id), self.fx.editing.badges.as_ref()) else { return };
+        let k = self.look.k;
+        self.put_badge(c, &both[(kind == Badge::Remove) as usize], (x * k + d / 2.0, y * k + d / 2.0), self.badge_grown(), fade);
+    }
+
+    fn badge_grown(&self) -> f64 {
+        let age = ((self.fx.now - self.fx.editing.since) / BADGE_MS).clamp(0.0, 1.0);
+        if self.fx.calm { 1.0 } else { 1.0 - (1.0 - age) * (1.0 - age) }
+    }
+
+    fn put_badge(&self, c: &mut Canvas, b: &Bitmap, (cx, cy): (f64, f64), grown: f64, fade: f64) {
         let opacity = (grown * fade * 255.0) as u32;
         if grown < 1.0 {
             let place = Place::flat((b.w as f64 / 2.0, b.h as f64 / 2.0), (cx, cy), 0.2 + 0.8 * grown, 0.0);
@@ -310,7 +344,7 @@ impl Desk {
         match self.pill_at(x, y) {
             Some(true) => self.leave_editing(),
             Some(false) => {}
-            None if self.panel.is_none() && self.entry_at(x, y).is_none() && self.dot_at(x, y).is_none() => self.leave_editing(),
+            None if self.panel.is_none() && self.entry_at(x, y).is_none() && self.block_at(x, y).is_none() && self.dot_at(x, y).is_none() => self.leave_editing(),
             None => return false,
         }
         true

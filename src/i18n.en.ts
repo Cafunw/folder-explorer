@@ -374,7 +374,7 @@ export const en: Dict = {
 
   lockLayoutDesc: "Keeps icons from being moved by accident",
   startWithWindows: "Start with Windows",
-  startWithWindowsDesc: "Puts a shortcut in the Startup folder; doesn't write to the registry",
+  startWithWindowsDesc: "Starts as soon as you sign in, together with the desktop (a Task Scheduler task); doesn't write to the registry",
   showSystemIcons: "Show system icons",
   showSystemIconsDesc: "This PC, Recycle Bin…",
   editFolder: "Edit group",
@@ -619,11 +619,7 @@ export const en: Dict = {
   lowRamWhy: {
     restart: "Folder Explorer uses it from the next start.",
     crashed: "Not in use now: it crashed twice in this version. Turn it off and on to try again.",
-    groups: "Not in use now: fences, stacks, tabs and smart, live, temporary or most-used groups aren't in this mode yet.",
-    headings: "Not in use now: headings and dividers aren't in this mode yet.",
-    pack: "Not in use now: icon packs aren't in this mode yet.",
-    wallpaper: "Not in use now: Folder Explorer's own wallpaper, blur and dimming aren't in this mode yet.",
-    accent: "Not in use now: taking the accent colour from the wallpaper isn't in this mode yet.",
+    wallpaper: "Not in use now: blurring a live wallpaper (Wallpaper Engine and the like) isn't possible in this mode.",
   },
   gameModeSetting: "Game mode",
   gameModeSettingDesc:

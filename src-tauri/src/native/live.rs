@@ -8,13 +8,15 @@ use super::anim::{Curve, Motion, EASE, EASE_OUT};
 use super::desk::{Desk, Do};
 use super::drag::Target;
 use super::edit::Editing;
+use super::fence::{fence_place, FENCE_PLACE};
 use super::fx::{self, PageLook};
-use super::paint::{Area, Bitmap, Canvas, Edge, Mask, Place, RectF};
+use super::paint::{Area, Bitmap, Canvas, Edge, Fill, Mask, Place, RectF};
 use super::scene::{self, Mark, Picture, Pose};
 use super::settings::{spring, tween};
 use super::sound::Sound;
 use super::types::*;
-use super::{grid, model};
+use super::{blocks, grid, model};
+use super::desk::icon_key;
 
 /// A dropped icon flies in from where it was let go if it turns up within this time.
 const FLY_MS: f64 = 1500.0;
@@ -25,12 +27,15 @@ const MERGE_MS: f64 = 260.0;
 /// in a group from the card's corner, without scrolling).
 #[derive(Clone, PartialEq, Debug)]
 struct Spot {
-    /// monitor id, or `panel_place`
+    /// monitor id, `panel_place` or `fence_place`
     place: String,
     page: i32,
     x: f64,
     y: f64,
 }
+
+/// An entry and its corner in a fence.
+type Slot = (String, f64, f64);
 
 fn panel_place(folder: &str) -> String {
     format!("\0{folder}")
@@ -179,7 +184,7 @@ impl Fx {
 
 impl Desk {
     /// What something is held over: our own icons, or files from another app.
-    fn held_over(&self) -> Option<&Target> {
+    pub fn held_over(&self) -> Option<&Target> {
         self.drag.as_ref().and_then(|d| d.target()).or(self.outside.as_ref())
     }
 
@@ -253,6 +258,7 @@ impl Desk {
             || fx.pages.values().any(|m| !m.done(now))
             || !fx.icons.done(now)
             || !fx.veil.done(now)
+            || self.walls_moving()
             || self.panel_moving()
             || self.editing_moving()
             || self.ghost_moving()
@@ -271,6 +277,7 @@ impl Desk {
         let a = self.motion();
         let first = !std::mem::replace(&mut self.fx.begun, true);
         self.settle_pages(&a, first);
+        self.settle_walls(&a, first);
         self.settle_veil(&a, first);
         self.settle_panel();
         self.settle_places(&a, first);
@@ -294,6 +301,7 @@ impl Desk {
         if self.fx.pages.values().any(|m| m.fresh(now)) || self.fx.icons.fresh(now) || self.fx.veil.fresh(now) {
             self.touch_all();
         }
+        self.tick_walls();
         self.tick_panel();
         self.tick_ghost();
         self.tick_editing();
@@ -321,7 +329,7 @@ impl Desk {
         let fade = if first { Curve::Jump } else { Curve::css(tween(a, 0.22), EASE) };
         let open = self.panel.is_some();
         if open {
-            self.fx.dim = if self.icons_give_way() { 0.26 } else { 0.12 };
+            self.fx.dim = if self.icons_give_way() { 0.26 } else if self.fan().is_some() { 0.22 } else { 0.12 };
         }
         if self.fx.icons.go(icons, fade, now) | self.fx.veil.go(open as i32 as f64, Curve::tween(tween(a, 0.25)), now) {
             self.touch_all();
@@ -348,6 +356,11 @@ impl Desk {
         let now = self.fx.now;
         self.fx.fly.retain(|_, f| now - f.2 < FLY_MS);
         let mut moved: Vec<(String, Spot)> = Vec::new();
+        // (its place, its page, its entries)
+        let fences: Vec<(String, i32, Vec<Slot>)> = {
+            let placed = self.layout.placements.iter().filter(|(id, _)| blocks::is_fence(&self.layout, id));
+            placed.map(|(id, pl)| (fence_place(id), pl.p, self.fence_slots(id))).collect()
+        };
         {
             let (at, fly) = (&self.fx.at, &self.fx.fly);
             let mut look = |id: &str, place: &str, page: i32, x: f64, y: f64| {
@@ -369,19 +382,28 @@ impl Desk {
                     look(&id, &place, 0, x, y);
                 }
             }
+            for (place, page, slots) in &fences {
+                for (id, x, y) in slots {
+                    look(id, place, *page, *x, *y);
+                }
+            }
         }
-        let corner = self.panel_corner();
         let curve = Curve::from(spring(a, 0.45, 0.16));
         for (id, spot) in moved {
             let in_panel = spot.place.starts_with('\0');
-            let fly = self.fx.fly.remove(&id).map(|(x, y, _)| if in_panel { (x - corner.0, y - corner.1) } else { (x, y) });
+            let corner = self.place_corner(&spot.place);
+            let fly = self.fx.fly.remove(&id).map(|(x, y, _)| (x - corner.0, y - corner.1));
             let from = fly.or_else(|| {
                 let old = self.fx.at.get(&id).filter(|s| s.place == spot.place && s.page == spot.page)?;
                 Some(self.fx.live.get(&id).map_or((old.x, old.y), |l| (l.x.at(now), l.y.at(now))))
             });
             let to = (spot.x, spot.y);
             // out of sight it needs no way
-            let seen = in_panel || self.fx.pages.get(&spot.place).is_some_and(|p| (p.at(now) - spot.page as f64).abs() < 1.0);
+            let monitor = match spot.place.strip_prefix(FENCE_PLACE) {
+                Some(fence) => self.layout.placements.get(fence).map_or("", |pl| &pl.m),
+                None => &spot.place,
+            };
+            let seen = in_panel || self.fx.pages.get(monitor).is_some_and(|p| (p.at(now) - spot.page as f64).abs() < 1.0);
             self.fx.at.insert(id.clone(), spot);
             match from.filter(|f| *f != to && seen && !first && curve != Curve::Jump) {
                 Some(f) => {
@@ -401,7 +423,15 @@ impl Desk {
         let Desk { fx, layout, drag, .. } = self;
         let held: HashSet<&String> = drag.iter().flat_map(|d| d.ids.iter()).collect();
         let panel = open.as_ref();
-        fx.at.retain(|id, s| !held.contains(id) && if s.place.starts_with('\0') { Some(&s.place) == panel } else { layout.placements.contains_key(id) });
+        let in_fence: HashSet<(&str, &str)> = fences.iter().flat_map(|(place, _, slots)| slots.iter().map(move |s| (place.as_str(), s.0.as_str()))).collect();
+        fx.at.retain(|id, s| {
+            let there = match s.place.chars().next() {
+                Some('\0') => Some(&s.place) == panel,
+                Some(FENCE_PLACE) => in_fence.contains(&(s.place.as_str(), id.as_str())),
+                _ => layout.placements.contains_key(id),
+            };
+            there && !held.contains(id)
+        });
         let at = &fx.at;
         fx.live.retain(|id, _| at.contains_key(id));
     }
@@ -410,7 +440,7 @@ impl Desk {
     fn settle_looks(&mut self, a: &AnimationSettings) {
         let now = self.fx.now;
         let css = |seconds: f64, ease| if a.reduce_motion { Curve::Jump } else { Curve::css(seconds, ease) };
-        let busy = self.dragging() || self.marquee_on() || self.editing();
+        let busy = self.dragging() || self.marquee_on() || self.editing() || self.moving_block();
         let effect = if busy || a.reduce_motion { HoverEffect::None } else { a.hover };
         let hover = self.hover.clone().filter(|id| self.fx.at.contains_key(id));
         let target = self.held_over().and_then(|t| Some((t.entry()?.to_string(), matches!(t, Target::Merge(_)))));
@@ -477,6 +507,10 @@ impl Desk {
             }
             return;
         }
+        if let Some(fence) = self.fx.at.get(id).and_then(|s| s.place.strip_prefix(FENCE_PLACE)).map(str::to_string) {
+            let area = self.reach_of(&fence);
+            return self.touch(area);
+        }
         let area = self.reach_of(id);
         if let Some(l) = self.fx.live.get_mut(id) {
             let last = std::mem::replace(&mut l.last, area);
@@ -497,8 +531,8 @@ impl Desk {
     /// How large the entries around the hovered one in its row are, by the pointer's distance.
     fn row_of(&self, id: &str) -> HashMap<String, f64> {
         let Some(me) = self.fx.at.get(id) else { return HashMap::new() };
-        let cell = self.grids.get(&me.place).map(|g| g.cell_w).or_else(|| self.panel_geometry().map(|g| g.cell_w)).unwrap_or(80.0);
-        let px = self.fx.pointer.0 - if me.place.starts_with('\0') { self.panel_corner().0 } else { 0.0 };
+        let cell = self.cell_size(&me.place).map_or(80.0, |c| c.0);
+        let px = self.fx.pointer.0 - self.place_corner(&me.place).0;
         let near = self.fx.at.iter().filter(|(_, s)| s.place == me.place && s.page == me.page && (s.y - me.y).abs() < 4.0 && (s.x - me.x).abs() <= fx::MAGNIFY_REACH * cell);
         near.map(|(id, s)| (id.clone(), fx::magnify((s.x + cell / 2.0 - px) / cell))).collect()
     }
@@ -513,17 +547,43 @@ impl Desk {
     /// The cell under the pointer (desktop CSS px).
     fn hover_box(&self, id: &str) -> Option<(f64, f64, f64, f64)> {
         let s = self.fx.at.get(id)?;
-        if let Some(g) = self.grids.get(&s.place) {
-            return Some((s.x, s.y, g.cell_w, g.cell_h));
+        let ((w, h), (x, y)) = (self.cell_size(&s.place)?, self.place_corner(&s.place));
+        Some((x + s.x, y + s.y, w, h))
+    }
+
+    /// Size of the cells of a place.
+    fn cell_size(&self, place: &str) -> Option<(f64, f64)> {
+        if let Some(fence) = place.strip_prefix(FENCE_PLACE) {
+            return self.fence_view(fence).map(|v| (v.geo.cell_w, v.geo.cell_h));
         }
-        let (g, (x, y)) = (self.panel_geometry()?, self.panel_corner());
-        Some((x + s.x, y + s.y, g.cell_w, g.cell_h))
+        let panel = || self.panel_geometry().map(|g| (g.cell_w, g.cell_h));
+        self.grids.get(place).map(|g| (g.cell_w, g.cell_h)).or_else(panel)
+    }
+
+    /// Where the corner the spots of a place are counted from is now (desktop CSS px).
+    pub fn place_corner(&self, place: &str) -> (f64, f64) {
+        if place.starts_with('\0') {
+            return self.panel_corner();
+        }
+        match place.strip_prefix(FENCE_PLACE).and_then(|f| Some((self.corner_of(f)?, self.fence_view(f)?.scroll))) {
+            Some(((x, y), scroll)) => (x, y - scroll),
+            None => (0.0, 0.0),
+        }
+    }
+
+    /// Where an entry rests: its place and its corner there.
+    pub fn place_of(&self, id: &str) -> Option<(&str, f64, f64)> {
+        self.fx.at.get(id).map(|s| (s.place.as_str(), s.x, s.y))
+    }
+
+    pub fn placed_at(&self, id: &str, fence: &str) -> bool {
+        self.place_of(id).is_some_and(|(p, ..)| p.strip_prefix(FENCE_PLACE) == Some(fence))
     }
 
     fn shade_of(&self, id: &str) -> Option<Mask> {
         let s = self.fx.at.get(id)?;
         let size = self.grids.get(&s.place).or_else(|| grid::primary_grid(&self.grids))?.icon_size;
-        let b = self.icons.peek(id, self.look.px(size))?;
+        let b = self.icons.peek(icon_key(id), self.look.px(size))?;
         let k = self.look.k;
         let sigma = if self.settings.animation.hover == HoverEffect::Glow { 3.0 } else { 2.5 };
         Some(b.silhouette(self.look.px(9.0), sigma * k))
@@ -579,6 +639,12 @@ impl Desk {
             return Area::default();
         }
         let (x, y) = self.corner_of(id).unwrap_or((s.x, s.y));
+        if blocks::is_block(&self.layout, id) {
+            let (dx, dy) = (self.look.px(x - s.x), self.look.px(y - s.y));
+            let a = self.block_reach(id);
+            // on its way it may lie between two pixels
+            return Area { l: a.l + dx, t: a.t + dy, r: a.r + dx, b: a.b + dy }.grow(2);
+        }
         let (w, h) = self.layout.placements.get(id).map_or((1, 1), |p| (p.cols(), p.rows()));
         let p = self.pose(id);
         let cell = (x, y, g.cell_w * w as f64, g.cell_h * h as f64);
@@ -593,7 +659,15 @@ impl Desk {
     pub fn draw(&mut self, c: &mut Canvas) {
         let now = self.fx.now;
         let veil = self.fx.veil.at(now).clamp(0.0, 1.0);
-        c.clear(scene::BACKDROP.max(super::paint::rgba(0, 0, 0, self.fx.dim * veil)));
+        let dark = super::paint::rgba(0, 0, 0, self.fx.dim * veil);
+        if self.walls_shown() {
+            c.clear(scene::BACKDROP);
+            self.draw_walls(c);
+            let all = c.clip();
+            c.fill_round(RectF::new(all.l as f64, all.t as f64, (all.r - all.l) as f64, (all.b - all.t) as f64), 0.0, Fill::Solid(dark));
+        } else {
+            c.clear(scene::BACKDROP.max(dark));
+        }
         if let Some(b) = self.fx.behind.as_ref().filter(|_| veil > 0.0) {
             c.warp(&b.small, &b.place(0.0, 0.0), (veil * 255.0) as u32, Edge::Same);
         }
@@ -603,6 +677,7 @@ impl Desk {
             for g in &grids {
                 self.prepare_badges(g.icon_size);
                 self.draw_pages(c, g, fade);
+                self.draw_outlines(c, g);
                 self.draw_dots(c, g, fade);
                 self.draw_pill(c, g);
             }
@@ -680,6 +755,11 @@ impl Desk {
             .filter(|(id, pl)| on_page(pl) && !self.dragged(id))
             .map(|(id, pl)| (id.clone(), pl.cols(), pl.rows()))
             .collect();
+        // fences and headings lie under the icons
+        let (blocks, shown): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(id, ..)| blocks::is_block(&self.layout, id));
+        for (id, ..) in &blocks {
+            self.draw_block(c, id, dx, fade);
+        }
         let mut list = Vec::with_capacity(shown.len());
         for (id, cols, rows) in shown {
             let Some((x, y)) = self.corner_of(&id) else { continue };
@@ -708,10 +788,19 @@ impl Desk {
     pub fn draw_tile(&self, c: &mut Canvas, id: &str, (x, y, w, h): (f64, f64, f64, f64), size: f64, fade: f64) {
         let pic = match self.layout.folders.get(id) {
             Some(f) => Picture::Group(self.group_box(f, size)),
-            None => Picture::Icon(self.icons.nearest(id, self.look.px(size))),
+            None => Picture::Icon(self.icons.nearest(icon_key(id), self.look.px(size))),
         };
         let p = self.pose(id);
         let pose = Pose { fade: p.fade * fade, ..p };
+        if let Some(f) = self.layout.folders.get(id).filter(|_| p.is_plain() && pose.fade > 0.99) {
+            let look = f.look.as_ref();
+            let t = &self.settings.transparency;
+            let blur = look.and_then(|l| l.blur).unwrap_or(t.folder_tile_blur);
+            if blur > 0.0 && look.and_then(|l| l.opacity).unwrap_or(t.folder_tile) > 0.005 {
+                let r = self.look.rect(x + (w - size) / 2.0, y + scene::ICON_TOP, size, size);
+                self.frost(c, r, r.w * look.and_then(|l| l.radius).unwrap_or(self.settings.folders.radius), blur, 1.6);
+            }
+        }
         scene::tile(c, &self.look, (x, y, w, h), size, &pic, self.labels.get(id).map(|l| &l.1), &pose);
         if pose.mark == Some(Mark::App) {
             self.draw_app_label(c, id, x + w / 2.0, y + scene::ICON_TOP + size * 1.12 + 6.0);
@@ -731,7 +820,7 @@ impl Desk {
     /// The indicator's pill and what lies on it: one box per page.
     pub fn dots(&self, g: &grid::GridInfo) -> Option<(RectF, Vec<RectF>)> {
         let s = &self.settings.page_indicator;
-        let extra = (self.dragging() || self.outside.is_some()) as i32;
+        let extra = (self.dragging() || self.moving_block() || self.outside.is_some()) as i32;
         let count = (model::page_count(&self.layout, &g.monitor_id) + extra).max(self.page(&g.monitor_id) + 1);
         if count < 2 || s.style == IndicatorStyle::Hidden {
             return None;

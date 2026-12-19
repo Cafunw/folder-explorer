@@ -145,7 +145,7 @@ fn look_behind(hwnd: HWND) {
     peek(|d| {
         let (Some(geo), k) = (d.panel_geometry(), d.look.k) else { return };
         let middle = (geo.card.x + geo.card.w / 2.0, geo.card.y + geo.card.h / 2.0);
-        let Some(g) = super::grid::grid_at(&d.grids, middle.0, middle.1) else { return };
+        let Some(g) = super::grid::grid_at(&d.grids, middle.0, middle.1).cloned() else { return };
         let screen = d.look.rect(g.left, g.top, g.width, g.height).bounds().intersect(Area { l: 0, t: 0, r: d.w, b: d.h });
         let Some(picture) = grab(screen, origin) else { return };
         let ours = Canvas::new(d.w, d.h).map(|mut c| {
@@ -154,13 +154,18 @@ fn look_behind(hwnd: HWND) {
             c.cut(screen)
         });
         let Some(ours) = ours else { return };
-        let (picture, mut ours) = (picture.shrunk(SMALL), ours.shrunk(SMALL));
+        let (mut picture, mut ours) = (picture.shrunk(SMALL), ours.shrunk(SMALL));
         let covered = |x: i32, y: i32| {
             let (x, y) = (screen.l + x * SMALL + SMALL / 2, screen.t + y * SMALL + SMALL / 2);
             apps.iter().any(|a| x >= a.l && x < a.r && y >= a.t && y < a.b)
         };
         let hidden: Vec<bool> = (0..picture.px.len() as i32).map(|i| covered(i % picture.w, i / picture.w)).collect();
         let free = hidden.iter().filter(|h| !**h).count();
+        // a wallpaper of our own is opaque: nothing shines through it, so it is what is behind
+        if let Some(wall) = d.has_wall(&g.monitor_id).then(|| d.wall_picture(screen, SMALL)).flatten().filter(|w| w.px.len() == picture.px.len()) {
+            picture.px.iter_mut().zip(&wall.px).zip(&hidden).filter(|(_, h)| !**h).for_each(|((p, w), _)| *p = *w);
+            ours.px.fill(0);
+        }
         let veil = |small: Bitmap| Veil { small, scale: SMALL as f64, x: screen.l as f64, y: screen.t as f64 };
         let dark = 255 - (d.fx.dim * 255.0) as u32;
         let dimmed = |mut b: Bitmap| {
@@ -195,7 +200,7 @@ pub enum Todo {
 /// Draws the open group (or the one that is closing); without either its window goes.
 pub fn show_panel(todo: Todo) {
     let hwnd = desktop_window::desktop_hwnd();
-    if todo == Todo::Open && peek(|d| !d.fx.calm) == Some(true) {
+    if todo == Todo::Open && peek(|d| !d.fx.calm && d.fan().is_none()) == Some(true) {
         look_behind(hwnd);
     }
     let Some(Some(f)) = peek(|d| d.panel_frame(todo >= Todo::Draw)) else { return destroy(&PANEL) };
@@ -350,7 +355,7 @@ pub fn start_edit(e: Edit) {
     let (w, h) = (px(e.at.w), px(e.at.h));
     let (family, accent) = peek(|d| (label_font(&d.settings.labels.font), d.look.theme.accent)).unwrap_or((None, Rgba::new(59, 130, 246, 1.0)));
     let family = family.filter(|_| e.font.1 == 400).unwrap_or_else(|| UI_FONT.into());
-    let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE((ES_CENTER | ES_MULTILINE | ES_AUTOVSCROLL) as u32);
+    let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE((if e.centred { ES_CENTER } else { ES_LEFT } | ES_MULTILINE | ES_AUTOVSCROLL) as u32);
     unsafe {
         let Ok(host) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, CLASS, w!("Folder Explorer"), WS_POPUP, at.x, at.y, w, h, None, None, instance(), None) else { return };
         let border = COLORREF(accent.r as u32 | (accent.g as u32) << 8 | (accent.b as u32) << 16);

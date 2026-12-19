@@ -36,7 +36,7 @@ This is the foundation of the architecture; everything else follows from it.
   Shell menu. Virtual headings use a native Win32 popup; groups keep
   their settings dialog. There are no `menu` / `menusub` webviews or CSS menu replicas.
 * **No registry changes, no Explorer process changes, no hooks on system menus.** The app writes no
-  registry values (the "start with Windows" option is a shortcut in the Startup folder), registers no
+  registry values (the "start with Windows" option is a sign-in task of the Task Scheduler), registers no
   shell extensions, never injects into or patches Explorer and never hooks its menus. **One
   exception, chosen by the user:** "New group" ("Yeni grup oluştur") in Windows' New ▸ menu
   (`behavior.newMenuEntry`, Ayarlar ▸ Davranış, on by default; see *Yeni ▸ menu entry*) — the
@@ -267,13 +267,12 @@ events sent to the page:
 The desktop without a browser engine, written to use a few MB instead of a WebView2 process tree.
 Settings and search stay web pages and only run while they are open.
 * Which desktop paints is decided once, at start (`pick.rs`): the native one when `performance.lowRam` is on
-  (default) and nothing is set up that it can't show (`blocker`: fences, stacks, tabs, group kinds, headings,
-  icon packs, own wallpaper / blur / dim, accent from the wallpaper). Teach it one of these, then take it out of
-  `blocker`. Dev builds use the page unless started with `--native`.
+  (default), except for the one thing it can't show (`blocker`): Windows' own wallpaper blurred while a live
+  wallpaper app draws over it, which only works behind a page. Dev builds use the page unless started with
+  `--native`.
 * A change that needs the other desktop starts the app again (`change_over`): `saved` runs after every saved
   layout or settings change. From page to native only when the user turns the setting on, never in the
-  middle of something. A menu action only the page knows (New ▸ Smart group) goes along as `--then`, and an open
-  Settings window comes back on the same section (`--settings`).
+  middle of something. An open Settings window comes back on the same section (`--settings`).
 * A crash of the native desktop (`is_crash`, seen by the watchdog from the exit code) brings the page up at once.
   Two crashes of one version (`native-crashes.json`) keep the page until the next version or until the
   setting is turned on again.
@@ -301,6 +300,17 @@ Settings and search stay web pages and only run while they are open.
 * Dialogs (customize, add app, PIN, Quick Look) are the WebView2 desktop's own, on a page (`DialogHost.tsx`, window
   `dialogs`) that lives only while one is open. It loads the state from the disk; its `save_layout` comes
   back as `layout-edited`.
+* What a group shows is `content.rs`: children, a tab's, the most used items or a real folder's files. The last two
+  are not the group's, so their ids carry a mark (`REF`, `LIVE`): the same item can be on the desktop and in such
+  a group, each with its own place, hover and selection. `real()` takes the mark off where an item is meant.
+* Every entry rests in a place (`Spot`: a monitor's page, the open group or a fence) and is measured from that
+  place's corner, so what is in a fence moves and scrolls with it (`fence.rs`). `bars.rs` are the tabs and notes of a
+  card, `fan.rs` a small stack.
+* `wall.rs` paints our own wallpapers behind the icons, made on a worker thread at the size they are shown
+  (`decode.rs`: Windows' decoders, resvg for SVG). `frost` is the blur CSS calls `backdrop-filter`: it needs a wallpaper
+  of ours, Windows' lies behind the window. `TIMER_CLOCK` waits for what changes by itself (`Desk::next_wake`).
+* `every_setting_about_looks_shows` renders the desktop for each setting about looks. Add new ones there: one that isn't
+  read makes a desktop change with an update.
 * `grid`, `model`, `blocks`, `smart`, `settings`, `visual`, `shortcuts`, `input` and `kinds` are ports of the
   rules in `src/`. A change to one side belongs in the other too, with its test.
 * `desk_tests.rs` presses, drags and types without a window. `--native-shot` paints a saved state into
@@ -498,7 +508,7 @@ allowed for that window, and `cargo check` fails on a permission name that doesn
 | `show_search` | `{ initial?: string }` | `()` | positions / resumes the search window and emits `search-open { initial }` to it; a hidden window is shown by `reveal_search` (or after 400 ms), an open one is focused |
 | `reveal_search` | – | `()` | the search page painted the new query (after `search-open` / on mount): show + focus the window. Without it a webview just resumed from `TrySuspend` showed 1–2 blank acrylic frames. |
 | `take_search_initial` | – | `string` | the search window calls it on mount (first `search-open` may fire before it listens) |
-| `take_launch_action` | – | `{ id, cell? } \| null` | the desktop calls it once after `initDesktop`: the menu action (once) the process was started for with `--new-group` (`newgroup`) or `--then`; the desktop is raised and does it |
+| `take_launch_action` | – | `{ id } \| null` | the desktop calls it once after `initDesktop`: the menu action (once) the process was started for with `--new-group` (`newgroup`); the desktop is raised and does it |
 | `low_ram_status` | – | `LowRamStatus` | whether low memory mode is in use: `on`, `off`, `restart` (from the next start), `crashed`, or what it can't show (`pick.rs`) |
 | `hide_search` | – | `()` | |
 | `raise_desktop` | `{ raised: boolean }` | `()` | |
@@ -922,14 +932,14 @@ Group kinds / displays in the UI (`src/desktop/`):
 | `--delayed-start <s>` | internal: sleep `<s>` seconds before starting (the app restarts itself this way after an Explorer restart). |
 | `--show-icons` | makes the Windows desktop icons visible again and exits (safety net). |
 | `--after <pid>` | internal: waits for `<pid>` to exit before starting (a change between the two desktops). |
-| `--then <json>` | internal: a menu action `{id, cell}` to do once the desktop is ready. |
 | `--settings` | internal: opens Settings on the section it was on. |
 | `--watchdog <pid> [--native]` | internal: waits for `<pid>` to exit, then shows the Windows icons. With `--native` a crash starts the app again with `--web`. |
 | `--watchdog-launch <pid> [--native]` | internal: starts `--watchdog` and exits, so the watchdog is outside the app's process tree. |
-| `--autostart` | passed by the "start with Windows" Startup-folder shortcut; a second instance launched with it stays silent. |
+| `--autostart` | passed by the "start with Windows" task or shortcut; a second instance launched with it stays silent. Waits for Explorer's desktop first (`wait_for_explorer`). |
+| `--remove-startup` | run by the uninstaller: removes the sign-in task and the Startup shortcut. |
 | `--native`, `--web` | paint the desktop natively or as a WebView2 page, whatever `pick.rs` would choose (see *Native desktop*). |
 | `--native-shot <state.json> <out.png> [group]` | paints the native desktop, or its open group of that name, from a saved state into a file and exits. |
-| `--start-with-windows on\|off [--language en\|tr]` | run by the installer after copying the files: stores `behavior.startWithWindows` and the installer's language as `language` in `state.json` (creating `settings` when there is none) and creates / removes the Startup shortcut, then exits. Settings without `grid` still count as a first run in the UI. |
+| `--start-with-windows on\|off [--language en\|tr]` | run by the installer after copying the files: stores `behavior.startWithWindows` and the installer's language as `language` in `state.json` (creating `settings` when there is none) and creates / removes the sign-in task (`startup.rs`), then exits. Settings without `grid` still count as a first run in the UI. |
 
 ## Installer
 `npm run tauri build` → `src-tauri/target/release/bundle/nsis/Folder Explorer_<ver>_x64-setup.exe`
@@ -937,10 +947,14 @@ Group kinds / displays in the UI (`src/desktop/`):
 language is, through an override of MUI's `MUI_LANGDLL_DISPLAY` in the hooks, and keeps a language
 stored by an earlier install; silent and passive runs, such as the updater's, skip the dialog). `src-tauri/installer-hooks.nsh` runs `--quit` before installing
 over / uninstalling a running copy and `--show-icons` on uninstall. It writes nothing into Windows'
-shell. On uninstall (not on an update) it removes the Startup shortcut and the Yeni ▸ menu keys. "Start with Windows" (`behavior.startWithWindows`, off by default)
-is a shortcut `Folder Explorer.lnk` in the user's Startup folder (`startup.rs`), never a registry
-value; dev builds never create it. The installer's welcome page has a "Start Folder Explorer when Windows starts" /
-"Bilgisayar açılınca Folder Explorer'ı da başlat" checkbox (checked when the shortcut exists or the app never ran, i.e. no `state.json`); after
+shell. On uninstall (not on an update) it removes the sign-in task (`--remove-startup`), the Startup shortcut and the Yeni ▸ menu keys. "Start with Windows" (`behavior.startWithWindows`, off by default)
+is a task `Folder Explorer-<user SID>` of the Task Scheduler with a logon trigger for this user (`startup.rs`), never a registry
+value; dev builds never create it. Windows runs such tasks before Explorer is there, programs in the Startup folder up to a
+minute later. It needs no administrator. Its settings matter: the defaults don't start on battery, end the process after three
+days and give it low priority. Where no task can be made, or when the user turned our shortcut off in Windows' own
+startup list, it is the shortcut `Folder Explorer.lnk` in the Startup folder as before. The task is written only when it differs
+(`Version` in its definition). The installer's welcome page has a "Start Folder Explorer when Windows starts" /
+"Bilgisayar açılınca Folder Explorer'ı da başlat" checkbox (checked when the app left its mark `starts-with-windows` next to `state.json`, the shortcut exists or the app never ran, i.e. no `state.json`); after
 installing it runs `--start-with-windows on|off --language en|tr`, so the app starts in the installer's
 language. Silent / passive installs skip the page and change nothing.
 Uninstalling with "Delete the application data" ("Uygulama verilerini sil") ticked also removes `%APPDATA%\Folder Explorer` (state,

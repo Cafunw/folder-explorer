@@ -9,6 +9,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+use super::decode;
 use super::paint::Bitmap;
 use crate::{icons, util};
 
@@ -29,10 +30,18 @@ pub struct Key {
     pub px: i32,
 }
 
+/// Where a picture comes from.
+#[derive(Clone)]
+pub enum Source {
+    /// the shell's icon of an item (its parsing name)
+    Item(String),
+    /// an image file
+    File(String),
+}
+
 struct Job {
     key: Key,
-    /// parsing name or image file
-    source: String,
+    source: Source,
     version: String,
     tries: u32,
 }
@@ -73,7 +82,7 @@ impl Icons {
 
     /// Fetches the picture of `id` at `px` when it is missing or its `version` changed (the old one
     /// is shown until the new one is there).
-    pub fn want(&mut self, id: &str, px: i32, version: &str, source: impl FnOnce() -> String) {
+    pub fn want(&mut self, id: &str, px: i32, version: &str, source: impl FnOnce() -> Source) {
         let key = Key { id: id.to_string(), px };
         let old = match self.slots.get_mut(&key) {
             Some(s) if s.version == version => return,
@@ -110,6 +119,14 @@ impl Icons {
             }
         }
         changed
+    }
+
+    /// The image file a picture was asked from; None = from the shell.
+    #[cfg(test)]
+    pub fn asked(&self, id: &str) -> Option<String> {
+        // the version ends with the file (`Desk::want`)
+        let (_, slot) = self.slots.iter().find(|(k, _)| k.id == id)?;
+        slot.version.splitn(4, '-').nth(3).filter(|f| !f.is_empty()).map(str::to_string)
     }
 
     /// What was asked for, as if the shell had answered with `raw` (tests share the real queue).
@@ -155,13 +172,17 @@ fn work() {
             };
             job
         };
-        match icons::shell_pixels(&job.source, shell_size(job.key.px)) {
-            Ok((w, h, rgba)) => deliver(Done { key: job.key, version: job.version, picture: Some(Bitmap::from_rgba(w, h, &rgba)) }),
-            Err(_) if job.tries + 1 < TRIES => {
+        let picture = match &job.source {
+            Source::File(path) => decode::icon(path, job.key.px),
+            Source::Item(name) => icons::shell_pixels(name, shell_size(job.key.px)).ok().map(|(w, h, rgba)| Bitmap::from_rgba(w, h, &rgba)),
+        };
+        match picture {
+            Some(b) => deliver(Done { key: job.key, version: job.version, picture: Some(b) }),
+            None if job.tries + 1 < TRIES => {
                 std::thread::sleep(Duration::from_millis(300 * (job.tries as u64 + 1)));
                 QUEUE.lock().unwrap().jobs.push_back(Job { tries: job.tries + 1, ..job });
             }
-            Err(_) => {}
+            None => {}
         }
     }
 }

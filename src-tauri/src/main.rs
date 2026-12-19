@@ -37,6 +37,10 @@ fn main() {
         folder_explorer_lib::set_start_with_windows(args.get(i + 1).map(String::as_str) == Some("on"), language);
         return;
     }
+    if args.iter().any(|a| a == "--remove-startup") {
+        folder_explorer_lib::remove_startup();
+        return;
+    }
     if args.iter().any(|a| a == "--show-icons") {
         folder_explorer_lib::show_icons();
         return;

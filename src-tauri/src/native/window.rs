@@ -15,6 +15,7 @@ use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -30,10 +31,10 @@ use super::shortcuts::{code_of_scan, key_name, KeyPress};
 use super::outside::{copy_and_move, Keys};
 use super::sound::{self, Sound};
 use super::types::LockMethod;
-use super::{actions, input, model, pick, settings, trim, DesktopItem, WM_FE_CALL, WM_FE_FRAME, WM_FE_ICONS};
+use super::{actions, content, input, model, pick, settings, trim, DesktopItem, WM_FE_CALL, WM_FE_FRAME, WM_FE_ICONS};
 use crate::env::{self, Point, Rect};
 use crate::lang::t;
-use crate::{commands, ctxmenu, desktop_window, explorer_menu, hello, icons, items, native_drop, quiet, shell, store, util, windows_mgr};
+use crate::{commands, ctxmenu, desktop_window, explorer_menu, hello, icons, items, live, native_drop, quiet, shell, store, util, wallpaper, windows_mgr};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
@@ -48,6 +49,8 @@ const TIMER_IDLE: usize = 6;
 /// an icon is being held
 const TIMER_PRESS: usize = 7;
 const TIMER_MIRROR: usize = 8;
+/// something changes by itself: day and night, an old entry, a lock
+const TIMER_CLOCK: usize = 9;
 
 const SAVE_AFTER: u32 = 350;
 const IDLE_AFTER: u32 = 4000;
@@ -61,6 +64,8 @@ thread_local! {
     static CANVAS: RefCell<Option<Canvas>> = const { RefCell::new(None) };
     /// Changes wait for their timer: layout, settings.
     static UNSAVED: Cell<(bool, bool)> = const { Cell::new((false, false)) };
+    /// What `TIMER_CLOCK` waits for.
+    static WAKE: Cell<Option<i64>> = const { Cell::new(None) };
     /// The last key was a shortcut: it doesn't type as well.
     static EATEN: Cell<bool> = const { Cell::new(false) };
 }
@@ -82,6 +87,16 @@ pub fn with<R>(f: impl FnOnce(&mut Desk) -> R) -> Option<R> {
         d.settle();
         r
     })?;
+    if let Some(at) = peek(|d| d.next_wake()).filter(|at| WAKE.replace(*at) != *at) {
+        // looked at again at least every quarter of an hour: the PC may sleep, the clock may be set
+        let ms = at.map_or(0, |at| (at - util::now_ms() as i64).clamp(0, 15 * 60_000) as u32 + 50);
+        unsafe {
+            match at {
+                Some(_) => drop(SetTimer(Some(desktop_window::desktop_hwnd()), TIMER_CLOCK, ms, None)),
+                None => drop(KillTimer(Some(desktop_window::desktop_hwnd()), TIMER_CLOCK)),
+            }
+        }
+    }
     let mut edit = None;
     for t in peek(|d| std::mem::take(&mut d.todo)).unwrap_or_default() {
         match t {
@@ -224,6 +239,48 @@ fn run(d: Do) {
                 }
             });
         }
+        Do::HeadingMenu(id) => {
+            let Some(menu) = peek(|d| d.layout.headings.get(&id).map(actions::heading_menu)).flatten() else { return };
+            background(move || {
+                if let Ok(Some(action)) = ctxmenu::show_own(menu, None) {
+                    call(move |d| d.heading_action(&action, &id));
+                }
+            });
+        }
+        Do::FileMenu { id, path } => try_background(move || {
+            match ctxmenu::show(vec![path.clone()], None)?.as_deref() {
+                Some("delete") => run_soon(Do::Recycle { ids: vec![id], paths: vec![path], permanent: false }),
+                Some("rename") => call(move |d| d.start_rename(&id)),
+                _ => {}
+            }
+            Ok(())
+        }),
+        Do::DragOut(paths) => {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            let _ = shell::drag_out_main(paths);
+        }
+        Do::Watch(dir) => background(move || {
+            let _ = live::watch(dir.clone());
+            list_dir(dir);
+        }),
+        Do::Unwatch(dir) => background(move || live::unwatch(dir)),
+        Do::BlockHeld => timer(TIMER_DRAG, 30),
+        Do::MakeWall(job) => background(move || {
+            let _com = util::ComApartment::sta();
+            let picture = job.run();
+            call(move |d| d.wall_made(&job.monitor, &job.key, picture));
+        }),
+        Do::FindAccent { from, path } => background(move || {
+            let _com = util::ComApartment::sta();
+            let found = super::wall::accent_of(&path);
+            call(move |d| d.accent_found(&from, found));
+        }),
+        Do::Stem { key, path } => background(move || {
+            let target = shell::shortcut_target(path).ok().flatten().map(|s| s.target);
+            call(move |d| d.stem_found(key, target));
+        }),
         Do::Search(text) => background(move || {
             if let Some(app) = util::app() {
                 let _ = windows_mgr::show_search(app, text);
@@ -248,7 +305,7 @@ fn run(d: Do) {
         }
         Do::Unlock(id) => background(move || {
             if hello::verify(t("Open the locked group", "Kilitli grubu aç").into()).unwrap_or(false) {
-                call(move |d| d.open_unlocked(&id));
+                call(move |d| d.was_unlocked(&id));
             }
         }),
         Do::PanelOpened => PANEL_TODO.set(Todo::Open),
@@ -371,28 +428,60 @@ fn run(d: Do) {
             _ => ctxmenu::invoke_verb(paths, vec!["properties".into()]).map(|_| ()),
         }),
         Do::Paste => try_background(shell::paste),
-        Do::Elsewhere { id, cell } => match id.as_str() {
+        Do::Elsewhere(id) => match id.as_str() {
             "display" => try_background(|| shell::open_item("ms-settings:display".into())),
             "personalize" => try_background(|| shell::open_item("ms-settings:personalization".into())),
             "terminal" => {
                 let dir = peek(|d| d.env.desktop_dir.clone()).unwrap_or_default();
                 try_background(move || shell::open_terminal(dir));
             }
-            "newsmart" | "newlive" | "newfrequent" | "newheading" | "newdivider" => {
-                layers::show_toast(t("Opening the desktop that can show this", "Bunu gösterebilen masaüstü açılıyor"), false);
-                pick::change_over(Some(serde_json::json!({ "id": id, "cell": cell })));
-            }
             _ => {}
         },
         Do::Dialog { kind, id } => {
-            save_now(); // the page reads the layout from the disk
-            let what = match kind {
+            let dir = peek(|d| d.item(&id).map(|i| util::parent_dir(&i.path))).flatten().filter(|_| content::is_live(&id));
+            show_dialog(match kind {
                 "addApp" => serde_json::json!({ "kind": kind, "placement": null }),
-                _ => serde_json::json!({ "kind": kind, "id": id }),
-            };
-            try_background(move || windows_mgr::show_dialog(util::app().ok_or("no app")?, &what));
+                // `dir`: the file is in there, not on the desktop
+                _ => serde_json::json!({ "kind": kind, "id": content::real(&id), "dir": dir }),
+            });
         }
+        Do::Customize { id, focus } => show_dialog(serde_json::json!({ "kind": "customize", "id": id, "focus": focus })),
     }
+}
+
+/// Opens one of the web page's dialogs.
+fn show_dialog(what: Value) {
+    save_now(); // the page reads the layout from the disk
+    try_background(move || windows_mgr::show_dialog(util::app().ok_or("no app")?, &what));
+}
+
+/// From any thread: `run` on the main one.
+fn run_soon(what: Do) {
+    call(move |d| d.todo.push(what));
+}
+
+/// Reads a live group's folder.
+fn list_dir(dir: String) {
+    let items = if std::path::Path::new(&dir).is_dir() { live::list_folder(dir.clone()).ok() } else { None };
+    call(move |d| d.dir_listed(&dir, items));
+}
+
+/// The last local midnight, by the clock on the wall.
+fn midnight() -> i64 {
+    let n = unsafe { GetLocalTime() };
+    let day = ((n.wHour as i64 * 60 + n.wMinute as i64) * 60 + n.wSecond as i64) * 1000 + n.wMilliseconds as i64;
+    util::now_ms() as i64 - day
+}
+
+/// Reads what Windows' wallpapers are.
+fn read_walls() {
+    background(|| {
+        if let Ok(list) = wallpaper::get_wallpapers() {
+            call(move |d| d.set_wallpapers(list));
+        }
+        // a live wallpaper app that came later may need the other desktop
+        pick::saved(&Value::Null);
+    });
 }
 
 /// Files from another app come to the desktop: moved on the same drive, copied from another one.
@@ -600,7 +689,11 @@ pub fn start(hwnd: HWND) -> Result<(), String> {
     let size = size_of(hwnd).ok_or("the desktop window is gone")?;
     let desk = build(&state.layout, &state.settings, env, size, hwnd.0 as isize, items::list_desktop_items()?);
     DESK.with(|d| *d.borrow_mut() = Some(desk));
-    with(|d| d.fx.calm = calm());
+    with(|d| {
+        d.fx.calm = calm();
+        d.set_midnight(midnight());
+    });
+    read_walls();
     listen();
     native_drop::attach(hwnd);
     if let Some(p) = windows_mgr::take_launch_action() {
@@ -627,8 +720,8 @@ fn menu_action(p: &Value) {
     let id = p["id"].as_str().or(p["action"].as_str()).unwrap_or_default().to_string();
     let cell = model::clean_placement(&p["cell"]);
     call(move |d| {
-        if !d.action(&id, cell.clone()) {
-            d.todo.push(Do::Elsewhere { id, cell });
+        if !d.action(&id, cell) {
+            d.todo.push(Do::Elsewhere(id));
         }
     });
 }
@@ -651,6 +744,11 @@ fn listen() {
                 d.apply_env(env::environment(desktop_window::window_origin(), scale_of(hwnd)), size);
             }
         });
+    });
+    app.listen_any("wallpaper-changed", |_| read_walls());
+    app.listen_any("folder-changed", |e| {
+        let dir = json(e.payload())["dir"].as_str().unwrap_or_default().to_string();
+        background(move || list_dir(dir));
     });
     app.listen_any("quiet-changed", |_| call(|d| d.fx.calm = calm()));
     for event in ["menu-action", "tray-action", "palette-action"] {
@@ -703,7 +801,7 @@ fn listen() {
     });
     app.listen_any("group-unlocked", |e| {
         let id = json(e.payload())["id"].as_str().unwrap_or_default().to_string();
-        call(move |d| d.open_unlocked(&id));
+        call(move |d| d.was_unlocked(&id));
     });
     app.listen_any("layout-replaced", |e| {
         let l = model::normalize_layout(&json(e.payload())["layout"], t("Group", "Grup"));
@@ -911,7 +1009,7 @@ unsafe fn timer(hwnd: HWND, id: usize) {
             let (x, y) = from_screen(layers::cursor());
             let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
             if GetAsyncKeyState(button.0 as i32) < 0 {
-                with(|d| d.drag_tick(x, y));
+                with(|d| if d.moving_block() { d.block_move(x, y) } else { d.drag_tick(x, y) });
             } else {
                 // let go where no window of ours heard it
                 with(|d| d.mouse_up(x, y));
@@ -935,6 +1033,13 @@ unsafe fn timer(hwnd: HWND, id: usize) {
             } else if pid != std::process::id() && !fg.is_invalid() {
                 with(Desk::close_panel);
             }
+        }
+        TIMER_CLOCK => {
+            WAKE.set(None); // set again when there is something more to wait for
+            with(|d| {
+                d.set_midnight(midnight());
+                d.woke();
+            });
         }
         TIMER_IDLE => trim::idle(),
         _ => {}

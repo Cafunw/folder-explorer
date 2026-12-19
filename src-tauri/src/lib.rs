@@ -71,6 +71,12 @@ pub fn set_start_with_windows(on: bool, language: Option<&str>) {
     let _ = startup::set(on);
 }
 
+/// `folder-explorer.exe --remove-startup` (uninstaller): doesn't start with Windows any more. The setting in
+/// `state.json` stays, for a later installation.
+pub fn remove_startup() {
+    let _ = startup::set(false);
+}
+
 /// `folder-explorer.exe --quit`: ask a running instance to close gracefully (it restores the
 /// Windows icons on the way out), wait for it, then make sure the icons are visible.
 pub fn quit_running() {
@@ -213,8 +219,9 @@ pub fn run() {
             let args: Vec<String> = std::env::args().collect();
             if args.iter().any(|a| a == "--new-group") {
                 windows_mgr::set_launch_action(serde_json::json!({ "id": "newgroup" }));
-            } else if let Some(then) = args.iter().position(|a| a == "--then").and_then(|i| args.get(i + 1)) {
-                windows_mgr::set_launch_action(serde_json::from_str(then).unwrap_or_default());
+            }
+            if args.iter().any(|a| a == "--autostart") {
+                desktop_window::wait_for_explorer();
             }
             // Must happen before the Windows icons are hidden.
             desktop_window::init_windows_layout();

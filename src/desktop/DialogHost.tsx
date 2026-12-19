@@ -7,9 +7,10 @@ import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef } from "react";
-import { on } from "../api";
+import { api, on } from "../api";
 import { normalizeSettings } from "../settings";
 import { Dialogs } from "./Dialogs";
+import { dirKey, liveItem, useLive } from "./live";
 import { requestUnlock } from "./locks";
 import { QuickLook } from "./QuickLook";
 import { applySettings, flushSave, initDesktop, refreshItems, useDesk, useReducedMotion, type DialogState } from "./store";
@@ -18,7 +19,16 @@ import { Toasts } from "./Toasts";
 /** How long a closing dialog is still seen. */
 const EXIT_MS = 220;
 
-const wanted = (window as unknown as { __FE_DIALOG__?: NonNullable<DialogState> }).__FE_DIALOG__ ?? null;
+/** `dir`: what it is about is a file of a live group, in this folder. */
+type Wanted = NonNullable<DialogState> & { dir?: string | null };
+
+const wanted = (window as unknown as { __FE_DIALOG__?: Wanted }).__FE_DIALOG__ ?? null;
+
+/** The files next to it, like a live group's panel has them (the desktop keeps watching the folder). */
+async function loadDir(dir: string) {
+  const items = await api.listFolder(dir);
+  useLive.setState({ dirs: { [dirKey(dir)]: { items, failed: false } } });
+}
 
 async function leave() {
   await flushSave().catch(() => {});
@@ -28,7 +38,7 @@ async function leave() {
 /** What the dialog is about is still there (a page without a dialog would only be in the way). */
 function exists(d: NonNullable<DialogState>): boolean {
   const { layout, itemMap } = useDesk.getState();
-  return !("id" in d) || !!layout.folders[d.id] || itemMap.has(d.id);
+  return !("id" in d) || !!layout.folders[d.id] || itemMap.has(d.id) || !!liveItem(d.id);
 }
 
 export function DialogHost() {
@@ -42,6 +52,7 @@ export function DialogHost() {
       on<{ settings: unknown }>("settings-changed", (p) => applySettings(normalizeSettings(p.settings))),
     ];
     initDesktop(false)
+      .then(() => (wanted?.dir ? loadDir(wanted.dir) : undefined))
       .then(() => {
         if (!wanted || !exists(wanted)) return leave();
         if (wanted.kind === "unlock") requestUnlock(wanted.id, () => void emit("group-unlocked", { id: wanted.id }));

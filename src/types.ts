@@ -187,7 +187,7 @@ export type WallpaperSpec = {
 export type Language = "en" | "tr";
 
 /** Low memory mode now (native/pick.rs): "restart" = from the next start, others = why it isn't used. */
-export type LowRamStatus = "on" | "off" | "restart" | "crashed" | "groups" | "headings" | "pack" | "wallpaper" | "accent";
+export type LowRamStatus = "on" | "off" | "restart" | "crashed" | "wallpaper";
 
 export type Settings = {
   version: 1;

@@ -2,6 +2,7 @@
 //! the desktop window (like the grid) and are drawn at `Look::k` device pixels each.
 
 use super::fx;
+use super::glyphs::{glyph, Glyph};
 use super::paint::{self, Area, Bitmap, Canvas, Edge, Fill, Mask, Place, RectF};
 use super::settings::{GroupTile, Rgba, Theme};
 use super::text::{self, Align, Font};
@@ -137,6 +138,18 @@ pub enum Mini<'a> {
     Empty,
 }
 
+/// What a closed group says about itself.
+#[derive(Default)]
+pub struct Marks {
+    /// instead of the little pictures
+    pub lock: Option<Glyph>,
+    /// top right and bottom left
+    pub kind: Option<Glyph>,
+    pub display: Option<Glyph>,
+    /// how many entries are too old (top left)
+    pub stale: usize,
+}
+
 /// A closed group's box.
 pub struct GroupBox<'a> {
     pub tile: GroupTile,
@@ -145,6 +158,7 @@ pub struct GroupBox<'a> {
     /// pictures per row (2 or 3)
     pub n: usize,
     pub minis: Vec<Mini<'a>>,
+    pub marks: Marks,
 }
 
 pub enum Picture<'a> {
@@ -370,6 +384,42 @@ fn group(c: &mut Canvas, look: &Look, x: f64, y: f64, size: f64, g: &GroupBox, f
             }
             Mini::Empty => {}
         }
+    }
+    marks(c, look, (x, y, size), g, fade);
+}
+
+/// The lock and the little badges in a group box's corners.
+fn marks(c: &mut Canvas, look: &Look, (x, y, size): (f64, f64, f64), g: &GroupBox, fade: f64) {
+    let (k, m) = (look.k, &g.marks);
+    let px = |c: Rgba| px(c.fade(fade));
+    let sign = |c: &mut Canvas, g: Glyph, side: f64, stroke: f64, (cx, cy): (f64, f64), color: Rgba| {
+        let b = glyph(g, side * k, stroke);
+        c.mask(&b, (cx * k - b.w as f64 / 2.0).round() as i32, (cy * k - b.h as f64 / 2.0).round() as i32, px(color));
+    };
+    if let Some(l) = m.lock {
+        let at = (x + size / 2.0, y + size / 2.0);
+        sign(c, l, (size * 0.4).max(12.0), 2.2, (at.0, at.1 + 1.0), Rgba::new(0, 0, 0, 0.45));
+        sign(c, l, (size * 0.4).max(12.0), 2.2, at, WHITE.fade(0.92));
+    }
+    let b = (size * 0.27).round().max(11.0);
+    let inset = (g.radius * size * 0.3 - b * 0.22).max(1.0);
+    let plate = |c: &mut Canvas, bx: f64, by: f64, w: f64, color: Rgba| {
+        let r = RectF::new(bx * k, by * k, w * k, b * k);
+        c.box_shadow(r, r.h / 2.0, k, 3.0 * k, px(Rgba::new(0, 0, 0, 0.35)));
+        c.fill_round(r, r.h / 2.0, Fill::Solid(px(color)));
+    };
+    let dark = Rgba::new(16, 16, 20, 0.58);
+    for (g, bx, by) in [(m.kind, x + size - inset - b, y + inset), (m.display, x + inset, y + size - inset - b)] {
+        if let Some(g) = g {
+            plate(c, bx, by, b, dark);
+            sign(c, g, (b * 0.62).round(), 2.4, (bx + b / 2.0, by + b / 2.0), WHITE);
+        }
+    }
+    if m.stale > 0 {
+        let t = text::render(&m.stale.to_string(), &Font::new("Segoe UI Variable Text", (b * 0.6).max(8.0) * k, 700, b * k), 60.0 * k, 1, Align::Center);
+        let w = ((t.w as f64 - 2.0 * text::SIDE) / k + 6.0).max(b);
+        plate(c, x + inset, y + inset, w, Rgba::new(245, 158, 11, 1.0));
+        c.text(&t, ((x + inset + w / 2.0) * k - t.w as f64 / 2.0).round() as i32, ((y + inset + b / 2.0) * k - t.h as f64 / 2.0).round() as i32, px(WHITE));
     }
 }
 

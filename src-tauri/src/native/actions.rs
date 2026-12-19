@@ -20,18 +20,35 @@ fn entry(id: &str, text: &str) -> OwnItem {
     OwnItem { id: id.into(), text: text.into(), ..Default::default() }
 }
 
+/// Right-click menu of a heading or divider.
+pub fn heading_menu(h: &Heading) -> Vec<OwnItem> {
+    let choice = |id: &str, text: &str, on: bool| OwnItem { radio: true, checked: on, ..entry(id, text) };
+    let (title, centred) = (h.style == HeadingStyle::Title, h.align == HeadingAlign::Center);
+    let mut menu = vec![
+        entry("edit", t("Edit", "Düzenle")),
+        OwnItem { items: vec![choice("left", t("Left", "Sol"), !centred), choice("center", t("Center", "Orta"), centred)], ..entry("align", t("Align", "Hizala")) },
+        OwnItem { items: vec![choice("title", t("Heading", "Başlık"), title), choice("divider", t("Divider", "Ayraç"), !title)], ..entry("style", t("Style", "Biçim")) },
+    ];
+    if title {
+        menu.push(OwnItem { checked: h.underline == Some(true), ..entry("underline", t("Underline", "Altı çizili")) });
+    }
+    menu.push(OwnItem { sep: true, ..Default::default() });
+    menu.push(entry("delete", t("Delete", "Sil")));
+    menu
+}
+
 /// Right-click menu of a group.
 pub fn group_menu(fence: bool, collapsed: bool) -> Vec<OwnItem> {
     vec![
         match (fence, collapsed) {
             (false, _) => entry("open", t("Open", "Aç")),
-            (true, true) => entry("collapse", t("Unfold", "Aç")),
-            (true, false) => entry("collapse", t("Fold", "Katla")),
+            (true, true) => entry("collapse", t("Expand", "Genişlet")),
+            (true, false) => entry("collapse", t("Collapse", "Daralt")),
         },
         entry("rename", t("Rename", "Yeniden adlandır")),
         entry("settings", t("Customize…", "Özelleştir…")),
         OwnItem { sep: true, ..Default::default() },
-        entry("dissolve", t("Ungroup", "Grubu dağıt")),
+        entry("dissolve", if fence { t("Dissolve fence", "Kutuyu dağıt") } else { t("Ungroup", "Grubu dağıt") }),
         entry("delete", t("Delete with its contents", "İçindekilerle birlikte sil")),
     ]
 }
@@ -137,6 +154,10 @@ impl Desk {
         if !self.settings.behavior.show_icons {
             return false;
         }
+        if let Some((fence, id)) = self.focused_in_fence().filter(|_| turn == 0) {
+            self.walk_fence(&fence, &id, dir, edge, shift);
+            return true;
+        }
         let cur = self.focus.clone().filter(|f| self.selection().contains(f)).or_else(|| self.selection().last().cloned()).filter(|c| self.layout.placements.contains_key(c));
         let at = cur.as_ref().map(|c| self.layout.placements[c].clone());
         let grid = at.as_ref().and_then(|p| self.grids.get(&p.m)).or_else(|| grid::grid_at(&self.grids, pointer.0, pointer.1));
@@ -155,6 +176,14 @@ impl Desk {
             }
             return true;
         };
+        if dir == Some(Dir::Down) && !shift {
+            // into the fence
+            if let Some(first) = self.walkable(&cur).first().cloned() {
+                self.focus_on(first, false, &[]);
+                self.reveal_in_fence(&cur, 0);
+                return true;
+            }
+        }
         let from = CellRect { id: cur, c: at.c, r: at.r, w: at.cols(), h: at.rows() };
         let next = match (edge, dir) {
             (Some(first), _) => input::first_last(&rects, first).map(|r| r.id.clone()),
@@ -176,6 +205,49 @@ impl Desk {
         true
     }
 
+    /// The entries the arrows walk through in an open fence.
+    fn walkable(&self, id: &str) -> Vec<String> {
+        let open = blocks::is_fence(&self.layout, id) && self.layout.folders.get(id).is_some_and(|f| f.collapsed != Some(true));
+        if open { self.fence_entries(id) } else { Vec::new() }
+    }
+
+    /// The selected entry in a fence the arrows go on from.
+    fn focused_in_fence(&self) -> Option<(String, String)> {
+        let cur = self.focus.as_ref().filter(|f| self.selection().contains(f)).or_else(|| self.selection().last())?;
+        let fence = self.place_of(cur)?.0.strip_prefix(super::fence::FENCE_PLACE)?;
+        Some((fence.to_string(), cur.clone()))
+    }
+
+    fn walk_fence(&mut self, fence: &str, cur: &str, dir: Option<Dir>, edge: Option<bool>, shift: bool) {
+        let list = self.walkable(fence);
+        let cols = self.fence_view(fence).map_or(1, |v| v.geo.cols.max(1) as usize);
+        let Some(i) = list.iter().position(|c| c == cur) else { return self.focus_on(fence.to_string(), false, &[]) };
+        let next = match (edge, dir) {
+            (Some(first), _) => Some(if first { 0 } else { list.len() - 1 }),
+            (None, Some(d)) => input::grid_step(i, list.len(), cols, d),
+            _ => None,
+        };
+        if let Some(n) = next {
+            let a = self.anchor.as_ref().filter(|_| shift).and_then(|a| list.iter().position(|c| c == a));
+            if a.is_none() {
+                self.anchor = Some(list[n].clone());
+            }
+            self.select(a.map_or_else(|| vec![list[n].clone()], |a| input::list_range(&list, a, n)));
+            self.focus = Some(list[n].clone());
+            return self.reveal_in_fence(fence, n);
+        }
+        // past an edge: up is the fence itself, the others its neighbours
+        self.focus_on(fence.to_string(), false, &[]);
+        if matches!(dir, Some(Dir::Left | Dir::Right | Dir::Down)) && i + 1 >= list.len().saturating_sub(cols) || matches!(dir, Some(Dir::Left | Dir::Right)) {
+            let Some(at) = self.layout.placements.get(fence).cloned() else { return };
+            let rects = self.page_rects(&at.m, at.p);
+            let from = CellRect { id: fence.to_string(), c: at.c, r: at.r, w: at.cols(), h: at.rows() };
+            if let Some(id) = dir.and_then(|d| input::neighbour(&rects, &from, d)).map(|r| r.id.clone()) {
+                self.focus_on(id, false, &rects);
+            }
+        }
+    }
+
     fn page_rects(&self, m: &str, page: i32) -> Vec<CellRect> {
         let on = self.layout.placements.iter().filter(|(_, p)| p.m == m && p.p == page);
         on.map(|(id, p)| CellRect { id: id.clone(), c: p.c, r: p.r, w: p.cols(), h: p.rows() }).collect()
@@ -195,6 +267,9 @@ impl Desk {
     }
 
     fn walk_panel(&mut self, dir: Option<Dir>, edge: Option<bool>, shift: bool) {
+        if self.fan().is_some() {
+            return;
+        }
         let list = self.panel_entries();
         let Some(g) = self.panel_geometry().filter(|_| !list.is_empty()) else { return };
         let cur = self.focus.as_ref().filter(|f| self.selection().contains(f)).and_then(|f| list.iter().position(|i| i == f));
@@ -256,8 +331,12 @@ impl Desk {
         if self.panel.is_some() {
             return self.panel_scroll(px);
         }
+        let over = self.block_at(at.0, at.1).filter(|b| b.1 == super::fence::Part::Body || b.1 == super::fence::Part::Resize);
+        if over.is_some_and(|(id, _)| self.fence_scroll(&id, px)) {
+            return;
+        }
         let now = self.now();
-        if self.dragging() || now < self.wheel_until {
+        if self.dragging() || self.moving_block() || now < self.wheel_until {
             return;
         }
         self.wheel_sum += px;
@@ -297,8 +376,16 @@ impl Desk {
                 let at = cell.clone().unwrap_or_else(|| self.free_cell(model::DEFAULT_FENCE_SIZE));
                 let (l, id) = blocks::create_fence_at(&self.layout, &self.grids, &at, t("New fence", "Yeni kutu"), self.settings.folders.default_color.as_deref());
                 self.commit(l, None, &[]);
-                self.select(vec![id]);
+                self.select(vec![id.clone()]);
+                if cell.is_some() {
+                    self.start_rename(&id);
+                }
             }
+            "newsmart" => self.new_kind(cell, GroupKind::Smart),
+            "newlive" => self.new_kind(cell, GroupKind::Live),
+            "newfrequent" => self.new_kind(cell, GroupKind::Frequent),
+            "newheading" => self.new_heading(cell, HeadingStyle::Title),
+            "newdivider" => self.new_heading(cell, HeadingStyle::Divider),
             "editicons" => {
                 self.close_panel();
                 self.enter_editing();
@@ -358,7 +445,7 @@ impl Desk {
         }
     }
 
-    fn free_cell(&self, size: (i32, i32)) -> Placement {
+    pub fn free_cell(&self, size: (i32, i32)) -> Placement {
         let m = grid::primary_grid(&self.grids).map(|g| g.monitor_id.clone()).unwrap_or_default();
         model::first_free(&model::occupancy(&self.layout, &[]), &self.grids, &m, self.page(&m), 0, size)
     }
@@ -366,10 +453,25 @@ impl Desk {
     pub fn new_group(&mut self, cell: Option<Placement>) {
         let at = cell.unwrap_or_else(|| self.free_cell((1, 1)));
         let color = self.settings.folders.default_color.clone();
-        let (l, id) = model::create_folder_at(&self.layout, &self.grids, &at, t("New group", "Yeni grup"), color.as_deref(), &[], self.now());
+        let (l, id) = model::create_folder_at(&self.layout, &self.grids, model::FolderSpot::Cell(&at), t("New group", "Yeni grup"), color.as_deref(), &[], self.now());
         self.commit(l, None, &[]);
         self.open_folder(&id);
         self.start_rename(&id);
+    }
+
+    pub fn heading_action(&mut self, action: &str, id: &str) {
+        let Some(h) = self.layout.headings.get(id) else { return };
+        let patch = match action {
+            "edit" => return self.start_rename(id),
+            "delete" => return self.deleted(&[id.to_string()], None),
+            "underline" => model::HeadingPatch { underline: Some(h.underline != Some(true)), ..Default::default() },
+            "left" | "center" => model::HeadingPatch { align: Some(if action == "left" { HeadingAlign::Left } else { HeadingAlign::Center }), ..Default::default() },
+            "title" | "divider" => model::HeadingPatch { style: Some(if action == "title" { HeadingStyle::Title } else { HeadingStyle::Divider }), ..Default::default() },
+            _ => return,
+        };
+        if let Some(l) = model::set_heading(&self.layout, id, &patch) {
+            self.commit(l, None, &[]);
+        }
     }
 
     pub fn group_action(&mut self, action: &str, id: &str) {

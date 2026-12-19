@@ -28,8 +28,8 @@ impl Desk {
     /// What files from outside would land on (desktop CSS px).
     fn outside_target(&mut self, x: f64, y: f64, keys: Keys) -> Option<Target> {
         if let Some(g) = self.panel_geometry() {
-            let folder = self.panel_folder()?.to_string();
-            return g.card.contains(x, y).then_some(Target::Into(folder));
+            let fan = self.fan().is_some();
+            return (g.card.contains(x, y) && !fan).then(|| Target::Into(self.panel_content().grid));
         }
         let g = grid::grid_at(&self.grids, x, y)?.clone();
         let (lx, ly) = (x - g.left, y - g.top);
@@ -141,7 +141,7 @@ impl Desk {
                 let made = model::merge_into_new_folder(&next, &with, &known, name, color.as_deref(), now).or_else(|| {
                     // only new files: the target alone becomes a group first
                     let at = next.placements.get(&with)?.clone();
-                    Some(model::create_folder_at(&next, &self.grids, &at, name, color.as_deref(), &[with], now))
+                    Some(model::create_folder_at(&next, &self.grids, model::FolderSpot::Cell(&at), name, color.as_deref(), &[with], now))
                 });
                 made.map(|(l, id)| {
                     next = l;

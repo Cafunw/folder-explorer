@@ -67,12 +67,16 @@ impl Desk {
     /// The open group as it looks now, or the one that is closing. `changed` = more than its place.
     pub fn panel_frame(&mut self, changed: bool) -> Option<Frame> {
         let now = self.fx.now;
-        let Some(p) = &mut self.panel else {
+        let Some(_) = &self.panel else {
             let l = self.fx.leaving.take()?;
             let frame = self.compose(&l.picture, l.card, l.title.as_deref(), &l.opening, 8.0);
             self.fx.leaving = Some(l);
             return frame;
         };
+        if let Some(f) = self.fan() {
+            return self.fan_frame(&f);
+        }
+        let Some(p) = &mut self.panel else { return None };
         if changed {
             p.picture = None;
         }
@@ -202,7 +206,7 @@ impl Desk {
 
         let look = folder.look.as_ref();
         let opacity = look.and_then(|l| l.panel_opacity).unwrap_or(self.settings.transparency.panel);
-        let color = folder.color.clone().or_else(|| self.settings.folders.default_color.clone()).unwrap_or_else(|| self.settings.accent.clone());
+        let color = folder.color.clone().or_else(|| self.settings.folders.default_color.clone()).unwrap_or_else(|| self.accent().to_string());
         let parts = group_box_parts(&resolve_group_box(&self.settings.group_box, look), &color, dark);
         if opacity > 0.005 {
             let soft = |y: f64, blur: f64, a: f64| Shadow { x: 0.0, y, blur, color: Rgba::new(0, 0, 0, a), inset: false };
@@ -233,12 +237,15 @@ impl Desk {
         if !g.ios {
             self.draw_title(c, false, &folder.name, g.card, (ox, oy), fg);
         }
+        let content = self.panel_content();
+        self.draw_bars(c, g, &content, (ox, oy), fg);
 
         let whole = c.clip();
         c.set_clip(at(g.body()).bounds().intersect(whole));
         let swap = self.panel.as_ref().and_then(|p| p.swap.as_ref()).map(|(old, side, t)| (old.clone(), *side, t.at(self.fx.now)));
         let way = g.card.w * 0.4;
         match swap {
+            _ if content.hidden.is_some() => self.draw_locked(c, g, (ox, oy), fg),
             Some((old, side, t)) => {
                 self.draw_entries(c, g, &old, (ox, oy), (-side * way * t, (1.0 - t).clamp(0.0, 1.0)), fg);
                 self.draw_entries(c, g, &id, (ox, oy), (side * way * (1.0 - t), t.clamp(0.0, 1.0)), fg);
@@ -260,15 +267,17 @@ impl Desk {
     fn draw_entries(&mut self, c: &mut Canvas, g: &Geometry, folder: &str, (ox, oy): (f64, f64), (dx, fade): (f64, f64), fg: Rgba) {
         let k = self.look.k;
         let current = self.panel_folder() == Some(folder);
-        let entries = if current { self.panel_entries() } else { self.layout.folders.get(folder).map(|f| f.children.clone()).unwrap_or_default() };
+        let content = self.content(folder);
+        let entries = if current { self.panel_entries() } else { content.entries.clone() };
         let gap = self.panel_gap().filter(|_| current);
         if entries.is_empty() && gap.is_none() {
             let font = Font::new("Segoe UI Variable Text", 13.0 * k, 400, 18.0 * k);
-            let words = crate::lang::t("This group is empty.\nDrag icons here.", "Bu grup boş.\nSimgeleri buraya sürükle.");
+            let words = self.empty_text(&content);
             for (i, line) in words.lines().enumerate() {
                 let m = text::render(line, &font, g.card.w * k, 1, Align::Center);
                 let x = ((g.card.x + g.card.w / 2.0 + dx) * k - ox) as i32 - m.w / 2;
-                let y = ((g.card.y + g.card.h / 2.0) * k - oy) as i32 - m.h + i as i32 * m.h;
+                let b = g.body();
+                let y = ((b.y + b.h / 2.0) * k - oy) as i32 - m.h + i as i32 * m.h;
                 c.text(&m, x, y, scene::px(fg.fade(0.7 * fade)));
             }
         }

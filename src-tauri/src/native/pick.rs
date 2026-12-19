@@ -10,48 +10,57 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::types::*;
-use super::{model, settings};
+use super::settings;
 use crate::{desktop_window, store, util};
 
 /// After this many crashes of one version the page stays, until the next version or until the user
 /// turns the setting on again.
 const MAX_CRASHES: u64 = 2;
 
-/// What this desktop can't show yet (`lowRamWhy` in i18n.ts says it to the user).
-fn blocker(l: &Layout, s: &Settings) -> Option<&'static str> {
-    let special = |f: &VirtualFolder| f.kind.is_some_and(|k| k != GroupKind::Group) || f.display.is_some_and(|d| d != GroupDisplay::Panel);
-    let own = |w: &WallpaperSpec| w.source != WallpaperSource::Windows || w.blur > 0.0 || w.dim > 0.0;
+/// What this desktop can't show (`lowRamWhy` in i18n.ts says it to the user): Windows' own wallpaper, blurred,
+/// while a live wallpaper app draws over it. Only Windows can blur that, and only behind a page.
+fn blocker(s: &Settings, live: bool) -> Option<&'static str> {
+    let blurred = |w: &WallpaperSpec| w.source == WallpaperSource::Windows && w.blur > 0.0;
     let w = &s.wallpaper;
-    if l.folders.values().any(special) {
-        Some("groups")
-    } else if !l.headings.is_empty() {
-        Some("headings")
-    } else if s.icons.pack.is_some() {
-        Some("pack")
-    } else if own(&w.spec) || w.per_page.values().any(own) || (w.day_night.enabled && own(&w.day_night.night)) {
-        Some("wallpaper")
-    } else if w.accent_from_wallpaper {
-        Some("accent")
-    } else {
-        None
-    }
+    let any = blurred(&w.spec) || w.per_page.values().any(blurred) || (w.day_night.enabled && blurred(&w.day_night.night));
+    (live && any).then_some("wallpaper")
 }
 
 /// "on", "off", "crashed" or what is in the way.
-fn state(layout: &Value, raw: &Value, crashes: u64) -> &'static str {
+fn state(raw: &Value, crashes: u64, live: bool) -> &'static str {
     let s = settings::normalize_settings(raw);
     if !s.performance.low_ram {
         "off"
     } else if crashes >= MAX_CRASHES {
         "crashed"
     } else {
-        blocker(&model::normalize_layout(layout, ""), &s).unwrap_or("on")
+        blocker(&s, live).unwrap_or("on")
     }
 }
 
 fn state_now() -> &'static str {
-    let st = store::load_state();
-    state(&st.layout, &st.settings, crashes())
+    state(&store::settings(), crashes(), desktop_window::live_wallpaper())
+}
+
+/// `state_now` at the start. At sign-in a live wallpaper app may only draw a moment after we are there; when the
+/// page was needed for one the last time, it gets that moment (else every sign-in would change desktops).
+fn state_at_start() -> &'static str {
+    let mark = store::app_dir().join("live-wallpaper");
+    let blurred = state(&store::settings(), crashes(), true) == "wallpaper";
+    let mut live = desktop_window::live_wallpaper();
+    if blurred && !live && arg("--autostart") && mark.exists() {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !live && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+            live = desktop_window::live_wallpaper();
+        }
+    }
+    if blurred && live {
+        let _ = std::fs::write(mark, "");
+    } else if mark.exists() {
+        let _ = std::fs::remove_file(mark);
+    }
+    state(&store::settings(), crashes(), live)
 }
 
 /// What Settings shows: like `state`, and "restart" when only a new start is missing.
@@ -70,7 +79,7 @@ fn arg(name: &str) -> bool {
 /// page unless told otherwise.
 pub fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| arg("--native") || !cfg!(any(test, debug_assertions)) && !arg("--web") && state_now() == "on")
+    *ON.get_or_init(|| arg("--native") || !cfg!(any(test, debug_assertions)) && !arg("--web") && state_at_start() == "on")
 }
 
 // ---------------------------------------------------------------- changing over
@@ -87,19 +96,18 @@ pub fn saved(before: &Value) {
     }
     if enabled() {
         if !arg("--native") && state_now() != "on" {
-            change_over(None);
+            change_over();
         }
     } else if !low_ram(before) && low_ram(&store::settings()) {
         let _ = std::fs::remove_file(crash_file());
         if state_now() == "on" {
-            change_over(None);
+            change_over();
         }
     }
 }
 
-/// Starts the app again with the other desktop. `then` is a menu action ({id, cell}) only the page knows:
-/// it runs there once it is up.
-pub fn change_over(then: Option<Value>) {
+/// Starts the app again with the other desktop.
+fn change_over() {
     static ONCE: AtomicBool = AtomicBool::new(false);
     if ONCE.swap(true, Ordering::SeqCst) {
         return;
@@ -109,9 +117,6 @@ pub fn change_over(then: Option<Value>) {
         std::thread::sleep(Duration::from_millis(900));
         let Some(app) = util::app() else { return };
         let mut args = Vec::new();
-        if let Some(a) = then {
-            args.extend(["--web".to_string(), "--then".to_string(), a.to_string()]);
-        }
         if tauri::Manager::get_webview_window(app, "settings").is_some() {
             args.push("--settings".to_string());
         }
@@ -150,52 +155,30 @@ pub fn is_crash(code: u32) -> bool {
 mod tests {
     use super::*;
 
-    fn with(layout: Value, settings: Value) -> &'static str {
-        state(&layout, &settings, 0)
-    }
-
-    fn group(extra: Value) -> Value {
-        let mut g = json!({ "id": "v:1", "name": "G", "color": null, "children": ["a.txt", "b.txt"] });
-        g.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        json!({ "version": 1, "folders": { "v:1": g }, "placements": { "v:1": { "m": "M1", "p": 0, "c": 0, "r": 0 } } })
-    }
-
     #[test]
-    fn a_fresh_install_and_plain_groups_need_no_page() {
-        assert_eq!(with(Value::Null, Value::Null), "on");
-        assert_eq!(with(group(json!({})), json!({ "icons": { "shape": "circle" }, "theme": "dark" })), "on");
-        assert_eq!(with(group(json!({ "kind": "group", "display": "panel" })), Value::Null), "on");
-    }
-
-    #[test]
-    fn what_this_desktop_cannot_show_keeps_the_page() {
-        for g in [json!({ "display": "fence" }), json!({ "display": "stack" }), json!({ "display": "tabs" }), json!({ "kind": "frequent" })] {
-            assert_eq!(with(group(g.clone()), Value::Null), "groups", "{g}");
-        }
-        for (s, why) in [
-            (json!({ "icons": { "pack": { "name": "P", "map": { "a": "a.png" } } } }), "pack"),
-            (json!({ "wallpaper": { "source": "color" } }), "wallpaper"),
-            (json!({ "wallpaper": { "blur": 4 } }), "wallpaper"),
-            (json!({ "wallpaper": { "dim": 0.2 } }), "wallpaper"),
-            (json!({ "wallpaper": { "perPage": { "M1|0": { "source": "gradient" } } } }), "wallpaper"),
-            (json!({ "wallpaper": { "dayNight": { "enabled": true } } }), "wallpaper"),
-            (json!({ "wallpaper": { "accentFromWallpaper": true } }), "accent"),
+    fn only_a_blur_over_a_live_wallpaper_needs_the_page() {
+        let blurred = json!({ "wallpaper": { "blur": 4 } });
+        for s in [
+            Value::Null,
+            json!({ "icons": { "shape": "circle", "pack": { "name": "P", "map": { "a": "a.png" } } } }),
+            json!({ "wallpaper": { "source": "color", "blur": 4, "dim": 0.2, "accentFromWallpaper": true } }),
         ] {
-            assert_eq!(with(Value::Null, s.clone()), why, "{s}");
+            assert_eq!((state(&s, 0, false), state(&s, 0, true)), ("on", "on"), "{s}");
         }
-        let mut headed = model::empty_layout();
-        let h = json!({ "id": "h:1", "text": "H", "style": "title", "align": "left" });
-        headed.headings.insert("h:1".into(), serde_json::from_value(h).unwrap());
-        assert_eq!(blocker(&headed, &settings::default_settings()), Some("headings"));
+        let night = json!({ "wallpaper": { "dayNight": { "enabled": true, "night": { "source": "windows", "blur": 4 } } } });
+        let page = json!({ "wallpaper": { "perPage": { "M1|0": { "source": "windows", "blur": 4 } } } });
+        for s in [blurred, night, page] {
+            assert_eq!((state(&s, 0, false), state(&s, 0, true)), ("on", "wallpaper"), "{s}");
+        }
     }
 
     #[test]
     fn the_setting_and_two_crashes_turn_it_off() {
         let off = json!({ "performance": { "lowRam": false } });
-        assert_eq!(with(Value::Null, off.clone()), "off");
+        assert_eq!(state(&off, 0, false), "off");
         assert!(!low_ram(&off) && low_ram(&Value::Null));
-        assert_eq!(state(&Value::Null, &Value::Null, 1), "on");
-        assert_eq!(state(&Value::Null, &Value::Null, 2), "crashed");
+        assert_eq!(state(&Value::Null, 1, false), "on");
+        assert_eq!(state(&Value::Null, 2, false), "crashed");
     }
 
     #[test]

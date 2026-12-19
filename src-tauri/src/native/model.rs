@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::grid::*;
@@ -52,6 +52,10 @@ pub fn is_heading_id(id: &str) -> bool {
 
 pub fn new_folder_id() -> String {
     new_id("v:")
+}
+
+pub fn new_heading_id() -> String {
+    new_id("h:")
 }
 
 /// `prefix` + a random uuid (version 4 form). Every `RandomState` is seeded differently by the system.
@@ -763,12 +767,19 @@ pub fn merge_into_new_folder(
     Some((l, folder_id))
 }
 
+/// Where a new group goes.
+#[derive(Clone, Copy, Debug)]
+pub enum FolderSpot<'a> {
+    Cell(&'a Placement),
+    Folder { folder_id: &'a str, index: Option<usize> },
+}
+
 /// Create an empty folder (or one wrapping `ids`) at a desktop cell or inside a folder. Returns the
 /// layout and the new folder's id.
 pub fn create_folder_at(
     l0: &Layout,
     grids: &GridMap,
-    at: &Placement,
+    spot: FolderSpot,
     name: &str,
     color: Option<&str>,
     ids: &[String],
@@ -781,8 +792,19 @@ pub fn create_folder_at(
     }
     let folder_id = new_folder_id();
     l.folders.insert(folder_id.clone(), new_folder(&folder_id, name, color, kids.clone()));
-    let pl = place_at_or_near(&occupancy(&l, &[]), grids, with_span(at, 1, 1));
-    l.placements.insert(folder_id.clone(), pl);
+    match spot {
+        FolderSpot::Folder { folder_id: parent, index } if accepts_drops(l.folders.get(parent)) => {
+            insert_mut(&mut l, parent, std::slice::from_ref(&folder_id), index);
+        }
+        _ => {
+            let occ = occupancy(&l, &[]);
+            let pl = match spot {
+                FolderSpot::Cell(pl) => place_at_or_near(&occ, grids, with_span(pl, 1, 1)),
+                FolderSpot::Folder { .. } => first_on_primary(&occ, grids, (1, 1)),
+            };
+            l.placements.insert(folder_id.clone(), pl);
+        }
+    }
     note_membership(&mut l, &kids, &parent_map(l0), now);
     (l, folder_id)
 }
@@ -902,6 +924,99 @@ pub fn rename_folder(l0: &Layout, folder_id: &str, name: &str) -> Option<Layout>
     edit_folder(l0, folder_id, |f| f.name = name.to_string())
 }
 
+/// Changes to a group's kind / display / options: `Some(None)` clears a field, `None` leaves it.
+#[derive(Clone, Debug, Default)]
+pub struct FolderPatch {
+    pub kind: Option<Option<GroupKind>>,
+    pub display: Option<Option<GroupDisplay>>,
+    pub rule: Option<Option<SmartRule>>,
+    pub exclude: Option<Option<Vec<String>>>,
+    pub source: Option<Option<String>>,
+    pub limit: Option<Option<u32>>,
+    pub temp_days: Option<Option<f64>>,
+    pub active_tab: Option<Option<String>>,
+    pub lock: Option<Option<GroupLock>>,
+}
+
+impl FolderPatch {
+    fn apply(&self, raw: &mut serde_json::Map<String, Value>) {
+        fn set<T: Serialize>(raw: &mut serde_json::Map<String, Value>, key: &str, v: &Option<Option<T>>) {
+            if let Some(v) = v {
+                raw.insert(key.to_string(), serde_json::to_value(v).unwrap_or_default());
+            }
+        }
+        set(raw, "kind", &self.kind);
+        set(raw, "display", &self.display);
+        set(raw, "rule", &self.rule);
+        set(raw, "exclude", &self.exclude);
+        set(raw, "source", &self.source);
+        set(raw, "limit", &self.limit);
+        set(raw, "tempDays", &self.temp_days);
+        set(raw, "activeTab", &self.active_tab);
+        set(raw, "lock", &self.lock);
+    }
+}
+
+/// Change a group's kind, display and their options (cleaned like on load). Becoming frequent / live
+/// hands its children back to where the group is; becoming temp starts the clock for its children;
+/// becoming a fence grows a 1 × 1 group to `DEFAULT_FENCE_SIZE` (or smaller) where that fits, leaving
+/// fence display shrinks it back to one cell. Smart collection after a rule change is the caller's.
+/// None when there is no such group.
+pub fn update_folder(
+    l0: &Layout,
+    grids: &GridMap,
+    folder_id: &str,
+    patch: &FolderPatch,
+    now: i64,
+) -> Option<Layout> {
+    let f0 = l0.folders.get(folder_id)?;
+    let mut raw = serde_json::to_value(f0).ok()?;
+    patch.apply(raw.as_object_mut()?);
+    let f = normalize_folder(folder_id, &raw, &f0.name)?;
+    let (holds, temp, fence) =
+        (holds_children(&f), f.kind == Some(GroupKind::Temp), f.display == Some(GroupDisplay::Fence));
+    let display_changed = f.display != f0.display;
+    let mut l = l0.clone();
+    l.folders.insert(folder_id.to_string(), f);
+
+    if !holds && !f0.children.is_empty() {
+        let kids = &f0.children;
+        match locate(&l, folder_id) {
+            Some(Location::Folder { folder_id: parent, index }) => insert_mut(&mut l, &parent, kids, Some(index + 1)),
+            loc => {
+                let mut occ = occupancy(&l, &[]);
+                for id in kids {
+                    let pl = match &loc {
+                        Some(Location::Desktop(at)) => nearest_free(&occ, grids, &with_span(at, 1, 1)),
+                        _ => first_on_primary(&occ, grids, (1, 1)),
+                    };
+                    put(&mut l, &mut occ, id, pl);
+                }
+            }
+        }
+        let from = kids.iter().map(|k| (k.as_str(), folder_id)).collect();
+        note_membership(&mut l, kids, &from, now);
+    }
+    if temp {
+        start_clock(l.folders.get_mut(folder_id)?, now);
+    }
+
+    if let Some(pl) = l.placements.get(folder_id).filter(|_| display_changed) {
+        if fence && !is_spanned(pl) {
+            let occ = occupancy(&l, &[folder_id.to_string()]);
+            let sizes = [DEFAULT_FENCE_SIZE, (2, 2), (2, 1)];
+            let mut fits = sizes.iter().map(|(w, h)| with_span(pl, *w, *h));
+            if let Some(fit) = fits.find(|next| can_place(&occ, grids, next, None)) {
+                l.placements.insert(folder_id.to_string(), fit);
+            }
+        } else if !fence && is_spanned(pl) {
+            let one = with_span(pl, 1, 1);
+            l.placements.insert(folder_id.to_string(), one);
+        }
+    }
+    Some(l)
+}
+
 /// A temp group's arrival times: kept for its children, `now` for those without one.
 fn start_clock(f: &mut VirtualFolder, now: i64) {
     let old = f.added.take().unwrap_or_default();
@@ -909,7 +1024,89 @@ fn start_clock(f: &mut VirtualFolder, now: i64) {
     f.added = Some(added).filter(|a| !a.is_empty());
 }
 
+/// Resize a desktop entry's block (top-left cell stays). None (refused) when the block would leave
+/// the grid or cover another entry, or already has that size.
+pub fn resize_span(l0: &Layout, grids: &GridMap, id: &str, w: i32, h: i32) -> Option<Layout> {
+    let pl = l0.placements.get(id)?;
+    if !(1..=MAX_SPAN).contains(&w) || !(1..=MAX_SPAN).contains(&h) || span_of(pl) == (w, h) {
+        return None;
+    }
+    let next = with_span(pl, w, h);
+    if !can_place(&occupancy(l0, &[]), grids, &next, Some(id)) {
+        return None;
+    }
+    let mut l = l0.clone();
+    l.placements.insert(id.to_string(), next);
+    Some(l)
+}
+
 // ---------------------------------------------------------------- headings
+
+/// A heading's fields; None = the default on a new heading, unchanged on an existing one.
+#[derive(Clone, Debug, Default)]
+pub struct HeadingPatch {
+    pub text: Option<String>,
+    pub style: Option<HeadingStyle>,
+    pub align: Option<HeadingAlign>,
+    pub underline: Option<bool>,
+}
+
+impl HeadingPatch {
+    fn apply(&self, h: &mut Heading) {
+        if let Some(text) = &self.text {
+            h.text = cut_text(text);
+        }
+        h.style = self.style.unwrap_or(h.style);
+        h.align = self.align.unwrap_or(h.align);
+        h.underline = self.underline.or(h.underline).filter(|u| *u);
+    }
+}
+
+/// Put a new heading / divider on the desktop at `placement` (its w × h), or the nearest free spot.
+/// Returns the layout and the new heading's id.
+pub fn create_heading_at(
+    l0: &Layout,
+    grids: &GridMap,
+    init: &HeadingPatch,
+    placement: &Placement,
+) -> (Layout, String) {
+    let mut l = l0.clone();
+    let id = new_heading_id();
+    let mut heading = Heading {
+        id: id.clone(),
+        text: String::new(),
+        style: HeadingStyle::Title,
+        align: HeadingAlign::Left,
+        underline: None,
+    };
+    init.apply(&mut heading);
+    l.headings.insert(id.clone(), heading);
+    let (w, h) = span_of(placement);
+    let want = match grids.get(&placement.m).or_else(|| primary_grid(grids)) {
+        Some(g) => Placement {
+            m: g.monitor_id.clone(),
+            ..with_span(placement, w.max(1).min(g.cols), h.max(1).min(g.rows))
+        },
+        None => with_span(placement, w, h),
+    };
+    let pl = place_at_or_near(&occupancy(&l, &[]), grids, want);
+    l.placements.insert(id.clone(), pl);
+    (l, id)
+}
+
+/// None when there is no such heading.
+pub fn set_heading(l0: &Layout, id: &str, patch: &HeadingPatch) -> Option<Layout> {
+    if !l0.headings.contains_key(id) {
+        return None;
+    }
+    let mut l = l0.clone();
+    patch.apply(l.headings.get_mut(id)?);
+    Some(l)
+}
+
+pub fn set_heading_text(l0: &Layout, id: &str, text: &str) -> Option<Layout> {
+    set_heading(l0, id, &HeadingPatch { text: Some(text.to_string()), ..Default::default() })
+}
 
 /// Set an item's own name / icon: None leaves the field, `Some("")` clears it.
 pub fn set_custom(l0: &Layout, id: &str, name: Option<&str>, icon: Option<&str>) -> Layout {
@@ -1582,10 +1779,6 @@ mod tests {
         move_to_cell(l, &grids(), &ids(list), list[0], &target, None, NOW)
     }
 
-    /// Out of their groups, onto free cells.
-    fn to_desktop(l: &Layout, list: &[&str]) -> Layout {
-        drop_at(l, list, at(8, 3))
-    }
     fn all_placed_once(l: &Layout, list: &[&str]) {
         let mut seen: HashMap<&str, u32> = HashMap::new();
         for id in l.placements.keys().chain(l.folders.values().flat_map(|f| &f.children)) {
@@ -1758,6 +1951,20 @@ mod tests {
     }
 
     #[test]
+    fn supports_unlimited_nesting_and_refuses_cycles() {
+        let (l, outer) = merge(&base(), A, &[B]);
+        let (l, inner) = merge(&l, B, &[C]);
+        assert!(l.folders[&outer].children.contains(&inner));
+        assert!(is_inside(&l, &inner, &outer));
+        // outer into inner would be a cycle
+        assert!(into(&l, &[&outer], &inner, None).is_none());
+        let spot = FolderSpot::Folder { folder_id: &inner, index: None };
+        let (l, deep) = create_folder_at(&l, &grids(), spot, "deep", None, &ids(&[D]), NOW);
+        assert!(l.folders[&inner].children.contains(&deep));
+        all_placed_once(&l, &with_all(&[&outer, &inner, &deep]));
+    }
+
+    #[test]
     fn reorders_inside_a_folder_using_the_post_removal_index() {
         let (l, f) = merge(&base(), A, &[B, C, D]);
         let l = into(&l, &[A], &f, Some(2)).unwrap();
@@ -1771,113 +1978,6 @@ mod tests {
         assert!(!l.folders.contains_key(&f));
         assert_eq!(l.placements[A], at(0, 0));
         all_placed_once(&l, &ALL);
-    }
-
-    #[test]
-    fn a_group_goes_once_its_last_item_leaves() {
-        let (l, f) = merge(&base(), A, &[B]);
-        let one = to_desktop(&l, &[B]);
-        assert!(drop_emptied_groups(&l, &one, &grids(), NOW).is_none()); // one item left: stays
-        let none = to_desktop(&one, &[A]);
-        let out = drop_emptied_groups(&one, &none, &grids(), NOW).unwrap();
-        assert!(!out.folders.contains_key(&f));
-        assert!(!out.placements.contains_key(&f));
-        all_placed_once(&out, &ALL);
-    }
-
-    #[test]
-    fn keeps_a_new_empty_group_until_it_has_had_items_then_lets_it_go_like_any_other() {
-        let (made, f) = create_folder_at(&base(), &grids(), &at(5, 5), "Yeni grup", None, &[], NOW);
-        assert!(drop_emptied_groups(&base(), &made, &grids(), NOW).is_none()); // created empty: stays
-        let filled = into(&made, &[A], &f, None).unwrap();
-        let emptied = to_desktop(&filled, &[A]);
-        assert!(!drop_emptied_groups(&filled, &emptied, &grids(), NOW).unwrap().folders.contains_key(&f));
-    }
-
-    #[test]
-    fn keeps_an_emptied_fence() {
-        let (l, f) = create_fence_at(&base(), &grids(), &at(4, 2), "Kutu", None);
-        let filled = into(&l, &[A], &f, None).unwrap();
-        let emptied = to_desktop(&filled, &[A]);
-        assert!(emptied.folders.contains_key(&f));
-        assert!(drop_emptied_groups(&filled, &emptied, &grids(), NOW).is_none());
-    }
-
-    #[test]
-    fn removes_a_parent_that_only_held_the_emptied_group() {
-        let (l, outer) = merge(&base(), A, &[B]);
-        let (l, inner) = merge(&l, B, &[C]);
-        let l = to_desktop(&l, &[A]); // outer: [inner], inner: [B, C]
-        let after = to_desktop(&l, &[B, C]);
-        let out = drop_emptied_groups(&l, &after, &grids(), NOW).unwrap();
-        assert!(!out.folders.contains_key(&inner));
-        assert!(!out.folders.contains_key(&outer));
-        all_placed_once(&out, &ALL);
-    }
-
-    #[test]
-    fn supports_unlimited_nesting_and_refuses_cycles() {
-        let (l, outer) = merge(&base(), A, &[B]);
-        let (l, inner) = merge(&l, B, &[C]);
-        assert!(l.folders[&outer].children.contains(&inner));
-        assert!(is_inside(&l, &inner, &outer));
-        // outer into inner would be a cycle
-        assert!(into(&l, &[&outer], &inner, None).is_none());
-        let (l, deep) = merge(&l, C, &[D]);
-        assert!(l.folders[&inner].children.contains(&deep));
-        all_placed_once(&l, &with_all(&[&outer, &inner, &deep]));
-    }
-
-    #[test]
-    fn dissolving_a_fence_gives_its_first_child_the_top_left_cell_of_the_fence() {
-        let (l, f) = create_fence_at(&base(), &grids(), &at(5, 0), "Kutu", None);
-        let corner = l.placements[&f].clone();
-        let l = into(&l, &[A, B], &f, None).unwrap();
-        let n = dissolve_folder(&l, &grids(), &f, NOW).unwrap();
-        assert_eq!(n.placements[A], at(corner.c, corner.r));
-        no_overlap(&n, &grids());
-    }
-
-    #[test]
-    fn headings_cannot_go_into_groups() {
-        let h = "h:1";
-        let mut l = base();
-        l.headings.insert(h.into(), heading(h, "x"));
-        set_at(&mut l, h, at(6, 0));
-        let (l, f) = merge(&l, A, &[B]);
-        assert!(into(&l, &[h], &f, None).is_none());
-        assert!(merge_into_new_folder(&l, h, &ids(&[C]), "G", None, NOW).is_none());
-        let (l, made) = create_folder_at(&l, &grids(), &at(8, 0), "H", None, &ids(&[h, C]), NOW);
-        assert_eq!(l.folders[&made].children, [C]);
-        assert_eq!(l.placements[h], at(6, 0));
-    }
-
-    #[test]
-    fn headings_live_on_the_grid_without_a_desktop_item_through_reconcile() {
-        let mut l0 = empty_layout();
-        l0.headings.insert("h:1".into(), heading("h:1", "x"));
-        set_at(&mut l0, "h:1", block(5, 5, 2, 1));
-        set_at(&mut l0, "h:unknown", at(9, 0));
-        l0.headings.insert("h:lost".into(), heading("h:lost", "lost"));
-        l0.folders.insert("v:1".into(), group("v:1", &["h:1", A]));
-        set_at(&mut l0, "v:1", at(3, 3));
-        let l = tidy(&l0, &grids());
-        assert_eq!(l.placements["h:1"], block(5, 5, 2, 1));
-        assert!(!l.placements.contains_key("h:unknown") && !l.remembered.contains_key("h:unknown"));
-        assert!(l.placements.contains_key("h:lost"));
-        assert_eq!(l.folders["v:1"].children, [A]);
-        no_overlap(&l, &grids());
-    }
-
-    #[test]
-    fn frequent_and_live_groups_refuse_drops() {
-        for kind in [GroupKind::Frequent, GroupKind::Live] {
-            let mut l = base();
-            l.folders.insert("v:g".into(), VirtualFolder { kind: Some(kind), ..group("v:g", &[]) });
-            set_at(&mut l, "v:g", at(5, 0));
-            assert!(!accepts_drops(l.folders.get("v:g")));
-            assert!(into(&l, &[C], "v:g", None).is_none());
-        }
     }
 
     // ---------- moving on the desktop
@@ -2298,6 +2398,19 @@ mod tests {
     }
 
     #[test]
+    fn resizes_only_into_free_cells_inside_the_grid() {
+        let (l, gm) = (with_fence(), grids());
+        assert_eq!(resize_span(&l, &gm, FENCE, 4, 2).unwrap().placements[FENCE], block(2, 0, 4, 2));
+        assert_eq!(resize_span(&l, &gm, FENCE, 1, 1).unwrap().placements[FENCE], at(2, 0));
+        assert!(resize_span(&l, &gm, FENCE, 3, 2).is_none());
+        assert!(resize_span(&l, &gm, FENCE, 99, 2).is_none());
+        assert!(resize_span(&l, &gm, FENCE, 0, 2).is_none());
+        assert!(resize_span(&l, &gm, "nope", 2, 2).is_none());
+        let blocked = drop_at(&l, &[A], at(5, 1));
+        assert!(resize_span(&blocked, &gm, FENCE, 4, 2).is_none());
+    }
+
+    #[test]
     fn reconcile_keeps_the_cells_of_a_fence_and_moves_icons_out_of_them() {
         let mut l0 = with_placements(&[(A, at(0, 0))]);
         add_fence(&mut l0, block(0, 0, 2, 2));
@@ -2437,7 +2550,135 @@ mod tests {
         assert_eq!((out.placements["six"].c, out.placements["seven"].c), (8, 9));
     }
 
+    // ---------- headings
+
+    fn text(text: &str) -> HeadingPatch {
+        HeadingPatch { text: Some(text.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn headings_are_created_at_a_cell_or_the_nearest_spot_where_their_block_fits() {
+        let (l, id) = create_heading_at(&base(), &grids(), &text("Oyunlar"), &block(0, 0, 4, 1));
+        assert!(is_heading_id(&id));
+        assert_eq!(l.headings[&id], heading(&id, "Oyunlar"));
+        assert_eq!(l.placements[&id], block(1, 0, 4, 1));
+        let divider = HeadingPatch { style: Some(HeadingStyle::Divider), ..Default::default() };
+        let (wide, id) = create_heading_at(&base(), &grids(), &divider, &block(0, 0, 50, 1));
+        assert_eq!(wide.placements[&id], block(0, 4, g().cols, 1));
+        no_overlap(&wide, &grids());
+    }
+
+    #[test]
+    fn headings_live_on_the_grid_without_a_desktop_item_through_reconcile() {
+        let (mut l0, id) = create_heading_at(&empty_layout(), &grids(), &text("x"), &block(5, 5, 2, 1));
+        set_at(&mut l0, "h:unknown", at(9, 0));
+        l0.headings.insert("h:lost".into(), heading("h:lost", "lost"));
+        l0.folders.insert("v:1".into(), group("v:1", &[&id, A]));
+        set_at(&mut l0, "v:1", at(3, 3));
+        let l = tidy(&l0, &grids());
+        assert_eq!(l.placements[&id], block(5, 5, 2, 1));
+        assert!(!l.placements.contains_key("h:unknown"));
+        assert!(!l.remembered.contains_key("h:unknown"));
+        assert!(l.placements.contains_key("h:lost"));
+        assert_eq!(l.folders["v:1"].children, [A]);
+        no_overlap(&l, &grids());
+    }
+
+    #[test]
+    fn headings_cannot_go_into_groups() {
+        let (l, h) = create_heading_at(&base(), &grids(), &HeadingPatch::default(), &at(6, 0));
+        let (l, f) = merge(&l, A, &[B]);
+        assert!(into(&l, &[&h], &f, None).is_none());
+        assert!(merge_into_new_folder(&l, &h, &ids(&[C]), "G", None, NOW).is_none());
+        let spot = at(8, 0);
+        let (l, made) = create_folder_at(&l, &grids(), FolderSpot::Cell(&spot), "H", None, &ids(&[&h, C]), NOW);
+        assert_eq!(l.folders[&made].children, [C]);
+        assert_eq!(l.placements[&h], at(6, 0));
+    }
+
     // ---------- group options
+
+    fn with_group(children: &[&str]) -> Layout {
+        let mut l = base();
+        for id in children {
+            l.placements.shift_remove(*id);
+        }
+        l.folders.insert("v:g".into(), group("v:g", children));
+        set_at(&mut l, "v:g", at(5, 0));
+        l
+    }
+    fn update(l: &Layout, id: &str, patch: FolderPatch) -> Layout {
+        update_folder(l, &grids(), id, &patch, 1000).unwrap()
+    }
+    fn display(d: Option<GroupDisplay>) -> FolderPatch {
+        FolderPatch { display: Some(d), ..Default::default() }
+    }
+    fn kind(k: Option<GroupKind>) -> FolderPatch {
+        FolderPatch { kind: Some(k), ..Default::default() }
+    }
+
+    #[test]
+    fn a_fence_grows_to_its_default_size_where_it_fits_and_shrinks_back() {
+        let fence = update(&with_group(&[]), "v:g", display(Some(GroupDisplay::Fence)));
+        assert_eq!(fence.folders["v:g"].display, Some(GroupDisplay::Fence));
+        assert_eq!(fence.placements["v:g"], block(5, 0, DEFAULT_FENCE_SIZE.0, DEFAULT_FENCE_SIZE.1));
+        let panel = update(&fence, "v:g", display(None));
+        assert_eq!(panel.folders["v:g"].display, None);
+        assert_eq!(panel.placements["v:g"], at(5, 0));
+        let cols = g().cols;
+        let mut edge = with_group(&[]);
+        set_at(&mut edge, "v:g", at(cols - 2, 0));
+        set_at(&mut edge, A, at(cols - 1, 1));
+        let edge = update(&edge, "v:g", display(Some(GroupDisplay::Fence)));
+        assert_eq!(edge.placements["v:g"], block(cols - 2, 0, 2, 1));
+    }
+
+    #[test]
+    fn frequent_and_live_groups_hand_their_children_back_and_refuse_drops() {
+        let patch = FolderPatch { limit: Some(Some(0)), ..kind(Some(GroupKind::Frequent)) };
+        let l = update(&with_group(&[A, B]), "v:g", patch);
+        assert!(l.folders["v:g"].children.is_empty());
+        assert_eq!(l.folders["v:g"].limit, Some(1));
+        assert!(l.placements.contains_key(A) && l.placements.contains_key(B));
+        all_placed_once(&l, &with_all(&["v:g"]));
+        no_overlap(&l, &grids());
+        assert!(!accepts_drops(l.folders.get("v:g")));
+        assert!(into(&l, &[C], "v:g", None).is_none());
+        let source = "C:\\Users\\u\\Downloads";
+        let patch = FolderPatch { source: Some(Some(source.into())), ..kind(Some(GroupKind::Live)) };
+        let live = update(&with_group(&[A]), "v:g", patch);
+        assert_eq!(live.folders["v:g"].source.as_deref(), Some(source));
+        assert!(live.folders["v:g"].children.is_empty());
+        assert!(!accepts_drops(live.folders.get("v:g")));
+    }
+
+    #[test]
+    fn a_nested_group_turning_frequent_puts_its_children_right_after_it() {
+        let spot = FolderSpot::Folder { folder_id: "v:g", index: None };
+        let (l, inner) = create_folder_at(&with_group(&[A]), &grids(), spot, "inner", None, &ids(&[B]), NOW);
+        assert_eq!(l.folders["v:g"].children[1], inner);
+        let l = update(&l, &inner, kind(Some(GroupKind::Frequent)));
+        assert_eq!(l.folders["v:g"].children, [A, &inner, B]);
+    }
+
+    #[test]
+    fn a_temp_group_starts_the_clock_for_its_children_and_options_can_be_cleared() {
+        let patch = FolderPatch { temp_days: Some(Some(3.0)), ..kind(Some(GroupKind::Temp)) };
+        let l = update(&with_group(&[A]), "v:g", patch);
+        assert_eq!(l.folders["v:g"].added, Some(Map::from([(A.to_string(), 1000)])));
+        assert_eq!(l.folders["v:g"].temp_days, Some(3.0));
+        let back = update(&l, "v:g", FolderPatch { temp_days: Some(None), ..kind(None) });
+        assert_eq!(back.folders["v:g"], group("v:g", &[A]));
+        assert!(update_folder(&l, &grids(), "v:none", &kind(Some(GroupKind::Temp)), NOW).is_none());
+    }
+
+    #[test]
+    fn dissolving_a_fence_gives_its_first_child_the_top_left_cell_of_the_fence() {
+        let l = update(&with_group(&[A, B]), "v:g", display(Some(GroupDisplay::Fence)));
+        let n = dissolve_folder(&l, &grids(), "v:g", NOW).unwrap();
+        assert_eq!(n.placements[A], at(5, 0));
+        no_overlap(&n, &grids());
+    }
 
     // ---------- membership bookkeeping
 
@@ -2744,5 +2985,63 @@ mod tests {
             }
         }
         assert!(folders > 10_000 && placements > 500, "{folders} {placements}");
+    }
+
+    /// Out of their groups, onto free cells.
+    fn to_desktop(l: &Layout, list: &[&str]) -> Layout {
+        drop_at(l, list, at(8, 3))
+    }
+
+    #[test]
+    fn a_group_goes_once_its_last_item_leaves() {
+        let (l, f) = merge(&base(), A, &[B]);
+        let one = to_desktop(&l, &[B]);
+        assert!(drop_emptied_groups(&l, &one, &grids(), NOW).is_none()); // one item left: stays
+        let none = to_desktop(&one, &[A]);
+        let out = drop_emptied_groups(&one, &none, &grids(), NOW).unwrap();
+        assert!(!out.folders.contains_key(&f));
+        assert!(!out.placements.contains_key(&f));
+        all_placed_once(&out, &ALL);
+    }
+
+    #[test]
+    fn keeps_a_new_empty_group_until_it_has_had_items_then_lets_it_go_like_any_other() {
+        let (made, f) = create_folder_at(&base(), &grids(), FolderSpot::Cell(&at(5, 5)), "Yeni grup", None, &[], NOW);
+        assert!(drop_emptied_groups(&base(), &made, &grids(), NOW).is_none()); // created empty: stays
+        let filled = into(&made, &[A], &f, None).unwrap();
+        let emptied = to_desktop(&filled, &[A]);
+        assert!(!drop_emptied_groups(&filled, &emptied, &grids(), NOW).unwrap().folders.contains_key(&f));
+    }
+
+    #[test]
+    fn keeps_an_emptied_fence() {
+        let (l, f) = create_fence_at(&base(), &grids(), &at(4, 2), "Kutu", None);
+        let filled = into(&l, &[A], &f, None).unwrap();
+        let emptied = to_desktop(&filled, &[A]);
+        assert!(emptied.folders.contains_key(&f));
+        assert!(drop_emptied_groups(&filled, &emptied, &grids(), NOW).is_none());
+    }
+
+    #[test]
+    fn removes_a_parent_that_only_held_the_emptied_group() {
+        let (l, outer) = merge(&base(), A, &[B]);
+        let (l, inner) = merge(&l, B, &[C]);
+        let l = to_desktop(&l, &[A]); // outer: [inner], inner: [B, C]
+        let after = to_desktop(&l, &[B, C]);
+        let out = drop_emptied_groups(&l, &after, &grids(), NOW).unwrap();
+        assert!(!out.folders.contains_key(&inner));
+        assert!(!out.folders.contains_key(&outer));
+        all_placed_once(&out, &ALL);
+    }
+
+    #[test]
+    fn frequent_and_live_groups_refuse_drops() {
+        for kind in [GroupKind::Frequent, GroupKind::Live] {
+            let mut l = base();
+            l.folders.insert("v:g".into(), VirtualFolder { kind: Some(kind), ..group("v:g", &[]) });
+            set_at(&mut l, "v:g", at(5, 0));
+            assert!(!accepts_drops(l.folders.get("v:g")));
+            assert!(into(&l, &[C], "v:g", None).is_none());
+        }
     }
 }

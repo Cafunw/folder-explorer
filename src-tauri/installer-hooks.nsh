@@ -36,7 +36,7 @@ Var FeStoredLanguage
 ; pages, so these two defines go to its first page (the welcome page). After installing, the choice
 ; is handed to the app (`--start-with-windows on|off`, with the installer's language as
 ; `--language en|tr`), which stores it like Settings ▸ Behavior does and creates or removes the
-; Startup shortcut. Skipped pages (silent / passive update) change nothing.
+; sign-in task or Startup shortcut. Skipped pages (silent / passive update) change nothing.
 Var StartWithWindowsBox
 Var StartWithWindows
 
@@ -54,7 +54,9 @@ Function StartWithWindowsShow
   Pop $StartWithWindowsBox
   SetCtlColors $StartWithWindowsBox "" "FFFFFF" ; the welcome page's white (MUI_BGCOLOR is not defined yet here)
   ; checked when it already starts with Windows, or for someone who never ran the app
-  ${If} ${FileExists} "$SMSTARTUP\Folder Explorer.lnk"
+  ; (the app leaves the mark; versions up to 0.3.9 only had the shortcut)
+  ${If} ${FileExists} "$APPDATA\Folder Explorer\starts-with-windows"
+  ${OrIf} ${FileExists} "$SMSTARTUP\Folder Explorer.lnk"
   ${OrIfNot} ${FileExists} "$APPDATA\Folder Explorer\state.json"
     ${NSD_Check} $StartWithWindowsBox
   ${EndIf}
@@ -92,7 +94,9 @@ FunctionEnd
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --show-icons'
   ; An update (/UPDATE, as the app's updater runs it) keeps what the new version would recreate anyway.
   ${If} $UpdateMode <> 1
-    ; "Start with Windows" shortcut made by the app (Startup folder).
+    ; "Start with Windows": the sign-in task or the shortcut in the Startup folder.
+    IfFileExists "$INSTDIR\${MAINBINARYNAME}.exe" 0 +2
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --remove-startup'
     Delete "$SMSTARTUP\Folder Explorer.lnk"
     ; The New ▸ menu entry: remove exactly what was added.
     DeleteRegKey HKCU "Software\Classes\.fegroup"

@@ -23,8 +23,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use crate::{desktop_window, quiet, store, util};
 
 static PENDING_SEARCH: Mutex<Option<String>> = Mutex::new(None);
-/// A menu action ({id, cell}) this process was started for: `--new-group` (Windows' Yeni ▸ menu while the
-/// app was not running) or `--then` (the native desktop handed it over).
+/// A menu action ({id}) this process was started for: `--new-group` (Windows' Yeni ▸ menu while the app was
+/// not running).
 static LAUNCH_ACTION: Mutex<Option<Value>> = Mutex::new(None);
 
 pub struct TrayState {

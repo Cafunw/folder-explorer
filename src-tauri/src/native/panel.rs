@@ -3,11 +3,13 @@
 
 use super::anim::{Curve, Motion};
 use super::card::{Leaving, Opening};
+use super::content::{Content, Then};
 use super::desk::{Desk, Do};
 use super::fx::{card_motion, Origin};
 use super::grid::{self, GridInfo};
 use super::live::Veil;
-use super::model;
+use super::kinds::bubble_cols;
+use super::{blocks, model};
 use super::paint::{Area, Bitmap, RectF};
 use super::settings::{spring, tween};
 use super::sound::Sound;
@@ -31,12 +33,13 @@ pub struct Panel {
     pub monitor: String,
     pub scroll: f64,
     /// where it was opened from (an icon's box), None = the middle
-    origin: Option<RectF>,
+    pub origin: Option<RectF>,
     /// what was on the screen around the card, blurred, and the part under it as large as it
     pub glass: Option<Veil>,
     pub behind: Option<(Area, Bitmap)>,
     pub opening: Opening,
-    opened_at: f64,
+    pub opened_at: f64,
+    pub style: OpenStyle,
     /// the card's box on its way to another place or size: x, y, w, h
     card: Option<[Motion; 4]>,
     /// another group of the stack slides in: the one before, and from which side
@@ -87,13 +90,8 @@ impl Geometry {
     }
 }
 
-/// Columns of the grid bubble a large stack opens as.
-fn bubble_cols(n: usize) -> usize {
-    ((n as f64).sqrt().ceil() as usize).clamp(3, 6)
-}
-
-/// `n` entries (at least one slot is shown).
-pub fn geometry(g: &GridInfo, columns: usize, ios: bool, bubble: bool, n: usize, origin: Option<RectF>) -> Geometry {
+/// `n` entries (at least one slot is shown); `bars` = height of the tabs and the line under them.
+pub fn geometry(g: &GridInfo, columns: usize, ios: bool, bubble: bool, n: usize, origin: Option<RectF>, bars: f64) -> Geometry {
     let n = n.max(1);
     let cols = if bubble {
         bubble_cols(n)
@@ -105,10 +103,12 @@ pub fn geometry(g: &GridInfo, columns: usize, ios: bool, bubble: bool, n: usize,
     .max(1);
     let (cell_w, cell_h) = (g.cell_w + 6.0, g.cell_h + 4.0);
     let rows = n.div_ceil(cols);
-    let head = if ios { 0.0 } else { TITLE_H };
+    let head = if ios { 0.0 } else { TITLE_H } + bars;
     let content_h = rows as f64 * cell_h + PAD_Y * 2.0;
     let view_h = content_h.min(g.work_height * if ios { 0.6 } else { 0.55 });
-    let (w, h) = (cols as f64 * cell_w + PAD_X * 2.0, view_h + head);
+    let grid_w = cols as f64 * cell_w;
+    let w = (grid_w + PAD_X * 2.0).max(if bars > 0.0 { 360.0 } else { 0.0 });
+    let h = view_h + head;
     let (ml, mt) = (g.left + g.work_left, g.top + g.work_top);
     let (mut x, mut y) = match origin {
         Some(o) if bubble => {
@@ -130,7 +130,7 @@ pub fn geometry(g: &GridInfo, columns: usize, ios: bool, bubble: bool, n: usize,
         cell_w,
         cell_h,
         icon: g.icon_size,
-        x0: PAD_X,
+        x0: (w - grid_w) / 2.0,
         y0: head + PAD_Y,
         content_h,
         view_h,
@@ -143,23 +143,29 @@ impl Desk {
         self.panel.as_ref()?.stack.last().map(String::as_str)
     }
 
+    pub fn panel_content(&self) -> Content {
+        self.panel_folder().map(|f| self.content(f)).unwrap_or_default()
+    }
+
     /// What the open group shows, without what is being dragged.
     pub fn panel_entries(&self) -> Vec<String> {
-        let kids = self.panel_folder().and_then(|f| self.layout.folders.get(f)).map(|f| f.children.as_slice()).unwrap_or_default();
-        kids.iter().filter(|k| !self.dragged(k)).cloned().collect()
+        let mut list = self.panel_content().entries;
+        list.retain(|k| !self.dragged(k));
+        list
     }
 
     pub fn panel_geometry(&self) -> Option<Geometry> {
         let p = self.panel.as_ref()?;
         let g = self.grids.get(&p.monitor).or_else(|| grid::primary_grid(&self.grids))?;
         let top = self.layout.folders.get(p.stack.first()?)?;
-        let all = self.panel_folder().and_then(|f| self.layout.folders.get(f)).map_or(0, |f| f.children.len());
+        let content = self.panel_content();
+        let all = content.entries.len();
         // the slot a dragged icon would take counts too
-        let slots = self.panel_entries().len() + self.panel_gap().is_some() as usize;
+        let slots = content.entries.iter().filter(|k| !self.dragged(k)).count() + self.panel_gap().is_some() as usize;
         let bubble = top.display == Some(GroupDisplay::Stack) && p.stack.len() == 1;
         let style = top.look.as_ref().and_then(|l| l.panel_style).unwrap_or(self.settings.folders.style);
         let ios = style == FolderStyle::Ios && !bubble;
-        Some(geometry(g, self.settings.folders.panel_columns as usize, ios, bubble, all.max(slots), p.origin))
+        Some(geometry(g, self.settings.folders.panel_columns as usize, ios, bubble, all.max(slots), p.origin, content.bars()))
     }
 
     /// An iOS-style group is open: the desktop's icons give way.
@@ -168,18 +174,17 @@ impl Desk {
     }
 
     pub fn open_folder(&mut self, id: &str) {
-        match self.layout.folders.get(id) {
-            Some(f) if f.lock.is_some() => self.todo.push(Do::Unlock(id.to_string())),
-            Some(_) => self.open_unlocked(id),
-            None => {}
+        if !self.layout.folders.contains_key(id) {
+            return;
         }
-    }
-
-    /// Opens a group without asking (it has no lock, or was just verified).
-    pub fn open_unlocked(&mut self, id: &str) {
+        if let Some(locked) = self.locked_on_path(id) {
+            return self.ask_unlock(&locked, Then::Open(id.to_string()));
+        }
         let stack = model::folder_path(&self.layout, id);
         let Some(top) = stack.first().cloned() else { return };
-        let origin = self.icon_box(&top);
+        // a group inside a fence comes out of its own tile there
+        let tile = stack.get(1).filter(|_| blocks::is_fence(&self.layout, &top)).unwrap_or(&top);
+        let origin = self.icon_box(tile);
         let monitor = self.layout.placements.get(&top).map(|p| p.m.clone()).or_else(|| grid::primary_grid(&self.grids).map(|g| g.monitor_id.clone()));
         let style = self.layout.folders.get(&top).and_then(|f| f.look.as_ref()).and_then(|l| l.open_style).unwrap_or(self.settings.animation.open_style);
         self.select(Vec::new());
@@ -196,27 +201,35 @@ impl Desk {
             behind: None,
             opening: Opening::start(card_motion(style, &a, None), title, now),
             opened_at: self.clock(),
+            style,
             card: None,
             swap: None,
             picture: None,
         });
-        let card = self.panel_geometry().map(|g| g.card);
+        self.panel_part = None;
+        self.hold_locks();
+        let fan = self.fan().map(|f| f.bounds());
+        let card = fan.or_else(|| self.panel_geometry().map(|g| g.card));
         let from = origin.zip(card).map(|(o, c)| Origin {
             x: o.x + o.w / 2.0 - (c.x + c.w / 2.0),
             y: o.y + o.h / 2.0 - (c.y + c.h / 2.0),
-            scale: o.w / c.w,
+            scale: if fan.is_some() { 0.35 } else { o.w / c.w },
         });
+        let mut way = card_motion(if fan.is_some() { OpenStyle::Zoom } else { style }, &a, from);
+        if fan.is_some() {
+            // a fan goes back as a whole
+            (way.close, way.close_fade) = (Curve::tween(tween(&a, 0.16)), Curve::tween(tween(&a, 0.16)));
+        }
         if let Some(p) = &mut self.panel {
-            p.opening = Opening::start(card_motion(style, &a, from), title, now);
+            p.opening = Opening::start(way, title, now);
         }
         self.todo.push(Do::PanelOpened);
         self.sound(Sound::Open);
     }
 
     pub fn panel_enter(&mut self, id: &str) {
-        if self.layout.folders.get(id).is_some_and(|f| f.lock.is_some()) {
-            self.todo.push(Do::Unlock(id.to_string()));
-            return;
+        if let Some(locked) = self.locked_on_path(id) {
+            return self.ask_unlock(&locked, Then::Enter(id.to_string()));
         }
         if self.panel.is_none() {
             return self.open_folder(id);
@@ -243,6 +256,8 @@ impl Desk {
         p.scroll = 0.0;
         let t = Motion::run(0.0, 1.0, spring(&a, 0.4, 0.08).into(), now);
         p.swap = (!t.done(now)).then_some((old, side, t));
+        self.panel_part = None;
+        self.hold_locks();
         self.todo.push(Do::PanelChanged);
     }
 
@@ -254,10 +269,17 @@ impl Desk {
         self.hover = None;
         self.wake();
         let (now, a) = (self.fx.now, self.motion());
-        let g = self.shown_geometry();
+        let fan = self.fan();
+        let g = self.shown_geometry().map(|g| fan.as_ref().map_or(g, |f| Geometry { card: f.bounds(), ios: false, ..g }));
         let title = g.filter(|g| g.ios).and_then(|_| self.layout.folders.get(self.panel_folder()?)).map(|f| f.name.clone());
-        let picture = if a.reduce_motion { None } else { self.card_picture() };
+        let picture = match &fan {
+            _ if a.reduce_motion => None,
+            Some(f) => self.fan_picture(f),
+            None => self.card_picture(),
+        };
         let Some(p) = self.panel.take() else { return };
+        self.panel_part = None;
+        self.hold_locks();
         self.fx.leaving = picture.zip(g).map(|(picture, g)| {
             let mut opening = p.opening;
             opening.close(Curve::tween(tween(&a, 0.26)), now);
@@ -274,6 +296,9 @@ impl Desk {
 
     /// A point of the open group's window that isn't on the card (its shadow).
     pub fn beside_card(&self, x: f64, y: f64) -> bool {
+        if let Some(f) = self.fan() {
+            return self.fan_entry_at(&f, x, y).is_none();
+        }
         self.panel_geometry().is_some_and(|g| !g.card.contains(x, y))
     }
 
@@ -281,6 +306,9 @@ impl Desk {
 
     /// Where the entries of the open group belong, from the card's corner without scrolling.
     pub fn panel_slots(&self) -> Option<(&str, Vec<Slot>)> {
+        if self.fan().is_some() {
+            return None;
+        }
         let (g, folder, gap) = (self.panel_geometry()?, self.panel_folder()?, self.panel_gap());
         let place = |(i, id): (usize, String)| {
             let (x, y) = g.slot(if gap.is_some_and(|at| i >= at) { i + 1 } else { i }, 0.0);
@@ -320,6 +348,7 @@ impl Desk {
     pub fn panel_moving(&self) -> bool {
         let now = self.fx.now;
         self.fx.leaving.is_some()
+            || self.fan().is_some_and(|f| self.fan_moving(&f))
             || self.panel.as_ref().is_some_and(|p| !p.opening.done(now) || p.swap.is_some() || p.card.iter().flatten().any(|m| !m.done(now)))
     }
 
@@ -329,6 +358,9 @@ impl Desk {
             if l.opening.done(now) {
                 self.fx.leaving = None;
             }
+            self.todo.push(Do::PanelMoved);
+        }
+        if self.fan().is_some_and(|f| self.fan_moving(&f)) {
             self.todo.push(Do::PanelMoved);
         }
         let Some(p) = &mut self.panel else { return };
@@ -359,6 +391,9 @@ impl Desk {
 
     /// The entry of the open group at a point (desktop px).
     pub fn panel_entry_at(&self, x: f64, y: f64) -> Option<String> {
+        if let Some(f) = self.fan() {
+            return self.fan_entry_at(&f, x, y);
+        }
         let g = self.panel_geometry()?;
         if !g.body().contains(x, y) {
             return None;
@@ -406,10 +441,10 @@ mod tests {
 
     #[test]
     fn an_ios_group_is_centred_and_scrolls_when_it_is_long() {
-        let g = geometry(&grid(), 5, true, false, 7, None);
+        let g = geometry(&grid(), 5, true, false, 7, None, 0.0);
         assert_eq!((g.cols, g.max_scroll()), (5, 0.0));
         assert!((g.card.x + g.card.w / 2.0 - 960.0).abs() < 0.01);
-        let long = geometry(&grid(), 5, true, false, 80, None);
+        let long = geometry(&grid(), 5, true, false, 80, None, 0.0);
         assert!(long.max_scroll() > 0.0 && long.card.h <= 1032.0 * 0.6 + 0.01);
     }
 
@@ -417,7 +452,7 @@ mod tests {
     fn a_small_card_stays_on_the_screen_next_to_its_icon() {
         for (x, y) in [(5.0, 5.0), (1860.0, 980.0), (900.0, 500.0)] {
             for bubble in [false, true] {
-                let g = geometry(&grid(), 5, false, bubble, 4, Some(RectF::new(x, y, 48.0, 48.0)));
+                let g = geometry(&grid(), 5, false, bubble, 4, Some(RectF::new(x, y, 48.0, 48.0)), 0.0);
                 assert!(g.card.x >= 12.0 && g.card.y >= 12.0 && g.card.x + g.card.w <= 1908.0 && g.card.y + g.card.h <= 1020.0, "{g:?}");
             }
         }
@@ -425,7 +460,7 @@ mod tests {
 
     #[test]
     fn slots_run_row_by_row() {
-        let g = geometry(&grid(), 5, true, false, 7, None);
+        let g = geometry(&grid(), 5, true, false, 7, None, 0.0);
         let (a, b, c) = (g.slot(0, 0.0), g.slot(1, 0.0), g.slot(5, 10.0));
         assert_eq!((b.0 - a.0, b.1 - a.1), (g.cell_w, 0.0));
         assert_eq!((c.0 - a.0, c.1 - a.1), (0.0, g.cell_h - 10.0));

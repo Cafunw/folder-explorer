@@ -4,6 +4,15 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+
+- *Start with Windows* brings the desktop up as soon as you sign in, together with Windows' own, instead of up to a minute later. It is now a Task Scheduler task for your account (no administrator rights, nothing in the registry) instead of a shortcut in the Startup folder; an existing shortcut is replaced by itself. If you had turned Folder Explorer off in Windows' list of startup apps, it stays off.
+- Low memory mode now shows everything: fences, stacks and tabs, smart, live, temporary and most-used groups, headings and dividers, icon packs, Folder Explorer's own wallpapers (per page, day and night, blur and dimming) and the accent color taken from the wallpaper. Desktops that use any of these get it with this version too, with the layout they have. Only blurring a live wallpaper (Wallpaper Engine and the like) still needs the old way and switches to it by itself.
+
+### Fixed
+
+- In low memory mode a custom icon that is an SVG file is shown as the picture it is, not as a file icon.
+
 ## [0.3.9] - 2026-12-19
 
 ### Fixed

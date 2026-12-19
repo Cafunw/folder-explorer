@@ -11,7 +11,8 @@ use super::settings::Spring;
 use super::sound::Sound;
 use super::text::{self, Align, Font};
 use super::types::*;
-use super::{blocks, model};
+use super::{blocks, kinds, model};
+use super::bars::PanelPart;
 
 /// The Recycle Bin's item id.
 pub const RECYCLE_BIN: &str = "::{645ff040-5081-101b-9f08-00aa002f954e}";
@@ -55,6 +56,8 @@ pub struct Drag {
     entered: bool,
     opened_at: i64,
     gap: Option<usize>,
+    /// the fence the pointer is over and the free slot in it
+    fence: Option<(String, usize)>,
     foreign_check: i64,
     pub shift: bool,
     /// the pointer (desktop CSS px), and where on the pressed cell it took hold
@@ -63,6 +66,14 @@ pub struct Drag {
     /// how large the icon under the pointer is, and its picture (with the name or without)
     size: Motion,
     picture: Option<(bool, Bitmap)>,
+}
+
+/// What staying over a group does.
+enum Stay {
+    Open,
+    Enter,
+    /// it is a tab: turn to it
+    Tab(String),
 }
 
 /// CSS px around the dragged icon's cell, for its shadow and the cards behind it.
@@ -91,7 +102,7 @@ impl Desk {
     /// The free slot shown in the open group.
     pub fn panel_gap(&self) -> Option<usize> {
         match self.drag.as_ref()?.target.as_ref()? {
-            Target::Reorder { folder, index } if Some(folder.as_str()) == self.panel_folder() => Some(*index),
+            Target::Reorder { folder, index } if self.panel.is_some() && *folder == self.panel_content().grid => Some(*index),
             _ => None,
         }
     }
@@ -127,17 +138,31 @@ impl Desk {
         }
         let ids = self.drag_set(primary);
         let now = self.now();
-        let gap = self.panel_folder().and_then(|f| self.layout.folders.get(f)).filter(|_| from_panel).and_then(|f| {
-            let at = f.children.iter().position(|c| c == primary)?;
-            Some(f.children[..at].iter().filter(|c| !ids.contains(c)).count())
-        });
         self.wake();
-        let corner = self.corner_of(primary).map(|(x, y)| {
-            let (px, py) = if from_panel { self.panel_corner() } else { (0.0, 0.0) };
+        let corner = self.corner_of(primary).zip(self.place_of(primary)).map(|((x, y), (place, ..))| {
+            let (px, py) = self.place_corner(place);
             (x + px, y + py)
         });
         let grab = corner.map_or((24.0, 24.0), |(x, y)| (from.0 - x, from.1 - y));
-        let target = gap.zip(self.panel_folder().map(str::to_string)).map(|(index, folder)| Target::Reorder { folder, index });
+        // an icon of a fan goes wherever it is dropped: the fan is in the way
+        let from_panel = from_panel && self.fan().is_none();
+        if !from_panel && self.panel.is_some() {
+            self.close_panel();
+        }
+        let gap_in = |list: &[String]| {
+            let at = list.iter().position(|c| c == primary)?;
+            Some(list[..at].iter().filter(|c| !ids.contains(c)).count())
+        };
+        let content = self.panel_content();
+        let gap = if from_panel { gap_in(&content.entries) } else { None };
+        // its own place in the fence, until the pointer goes elsewhere
+        let fence = blocks::fence_of(&self.layout, primary).filter(|_| !from_panel).map(str::to_string);
+        let fence = fence.and_then(|f| gap_in(&self.layout.folders.get(&f)?.children).map(|gap| (f, gap)));
+        let target = match (gap, &fence) {
+            (Some(index), _) => Some(Target::Reorder { folder: content.grid, index }),
+            (None, Some((folder, index))) => Some(Target::Reorder { folder: folder.clone(), index: *index }),
+            _ => None,
+        };
         self.select(ids.clone());
         self.drag = Some(Drag {
             ids,
@@ -150,6 +175,7 @@ impl Desk {
             entered: from_panel,
             opened_at: now,
             gap,
+            fence,
             foreign_check: now,
             shift: false,
             at,
@@ -167,6 +193,9 @@ impl Desk {
         let Some(d) = &self.drag else { return };
         let mut ids = d.ids.clone();
         ids.extend(d.target.as_ref().and_then(Target::entry).map(str::to_string));
+        if let Some(Target::Reorder { folder, .. }) = &d.target {
+            ids.push(folder.clone()); // a fence that makes room
+        }
         let displaced = match &d.target {
             Some(Target::Cell { displaced: Some((id, to)), .. }) => Some((id.clone(), to.clone())),
             _ => None,
@@ -289,7 +318,7 @@ impl Desk {
     }
 
     /// How long (ms) the pointer has been over the same thing.
-    fn dwell(&mut self, key: String) -> i64 {
+    pub fn dwell(&mut self, key: String) -> i64 {
         let now = self.now();
         let Some(d) = &mut self.drag else { return 0 };
         if d.hover != key {
@@ -299,7 +328,7 @@ impl Desk {
         now - d.since
     }
 
-    fn real_files(&self) -> bool {
+    pub fn real_files(&self) -> bool {
         self.drag.as_ref().is_some_and(|d| d.ids.iter().all(|i| self.item(i).is_some_and(|i| i.kind != "system")))
     }
 
@@ -360,6 +389,15 @@ impl Desk {
             d.entered = true;
             d.outside = 0;
         }
+        let content = self.panel_content();
+        if let Some(PanelPart::Tab(tab)) = self.panel_part_at(x, y) {
+            let into = if model::is_folder_id(&tab) { tab.clone() } else { folder };
+            let t = self.group_target(&into, Stay::Tab(tab));
+            return self.set_target(t);
+        }
+        if content.read_only || content.hidden.is_some() {
+            return self.set_target(None);
+        }
         if y < g.body().y + 28.0 {
             self.panel_scroll(-10.0);
         } else if y > g.card.y + g.card.h - 28.0 {
@@ -391,7 +429,13 @@ impl Desk {
         if let Some(d) = &mut self.drag {
             d.gap = Some(to);
         }
-        self.set_target(Some(Target::Reorder { folder, index: to }));
+        self.set_target(Some(Target::Reorder { folder: content.grid, index: to }));
+    }
+
+    pub fn keep_fence_gap(&mut self, id: &str, gap: usize) {
+        if let Some(d) = &mut self.drag {
+            d.fence = Some((id.to_string(), gap));
+        }
     }
 
     fn over_desktop(&mut self, x: f64, y: f64, now: i64) {
@@ -401,7 +445,8 @@ impl Desk {
         let page = self.page(&g.monitor_id);
         let (c, r) = grid::cell_at(&g, lx, ly);
         let at = Placement::new(&g.monitor_id, page, c, r);
-        let Some(d) = &self.drag else { return };
+        let Some(d) = &mut self.drag else { return };
+        let was = d.fence.take();
         let ids = d.ids.clone();
         let mut occ = model::occupancy(&self.layout, &ids);
         let cell = |displaced| Some(Target::Cell { at: at.clone(), displaced });
@@ -410,8 +455,8 @@ impl Desk {
             return self.set_target(cell(None));
         };
         if blocks::is_fence(&self.layout, &who) {
-            self.dwell(format!("fence:{who}"));
-            return self.set_target(Some(Target::Into(who)));
+            let t = self.over_fence(&who, x, y, was);
+            return self.set_target(t);
         }
         if model::is_heading_id(&who) {
             return self.set_target(cell(None));
@@ -460,9 +505,9 @@ impl Desk {
     }
 
     /// What dropping on an entry's icon does: into a group, a real folder, an app, else a new group.
-    fn icon_target(&mut self, id: &str, in_panel: bool) -> Option<Target> {
+    pub fn icon_target(&mut self, id: &str, in_panel: bool) -> Option<Target> {
         if model::is_folder_id(id) {
-            return self.group_target(id, in_panel);
+            return self.group_target(id, if in_panel { Stay::Enter } else { Stay::Open });
         }
         if self.real_files() {
             match self.drop_kind(id) {
@@ -486,7 +531,7 @@ impl Desk {
     }
 
     /// Into a group; staying over it opens it.
-    fn group_target(&mut self, id: &str, in_panel: bool) -> Option<Target> {
+    fn group_target(&mut self, id: &str, stay: Stay) -> Option<Target> {
         let waited = self.dwell(format!("into:{id}"));
         let f = self.layout.folders.get(id)?;
         let ids = &self.drag.as_ref()?.ids;
@@ -498,7 +543,7 @@ impl Desk {
             Some(GroupKind::Live) if !self.real_files() => return None,
             _ => {}
         }
-        let opens = model::accepts_drops(Some(f)) && !matches!(f.display, Some(GroupDisplay::Stack | GroupDisplay::Fence)) && f.lock.is_none();
+        let opens = model::accepts_drops(Some(f)) && !matches!(f.display, Some(GroupDisplay::Stack | GroupDisplay::Fence)) && self.locked_on_path(id).is_none();
         if waited > 950 && opens {
             let now = self.now();
             if let Some(d) = &mut self.drag {
@@ -508,10 +553,15 @@ impl Desk {
                 d.opened_at = now;
                 d.outside = 0;
             }
-            if in_panel {
-                self.panel_enter(id);
-            } else {
-                self.open_folder(id);
+            match stay {
+                Stay::Open => self.open_folder(id),
+                Stay::Enter => self.panel_enter(id),
+                Stay::Tab(tab) => {
+                    self.open_tab(&tab);
+                    if let Some(d) = &mut self.drag {
+                        d.entered = true;
+                    }
+                }
             }
         }
         Some(Target::Into(id.into()))
@@ -576,6 +626,15 @@ impl Desk {
             }
             _ => {}
         }
+        // some tabs show only a part of the group: their slots are counted among what they show
+        let content = self.panel_content();
+        let index = match index {
+            Some(i) if content.loose && content.grid == folder => {
+                let all = self.layout.folders.get(folder).map(|f| f.children.clone()).unwrap_or_default();
+                Some(kinds::display_to_child_index(&all, &content.entries, &ids, i as i32))
+            }
+            i => i,
+        };
         match model::move_into_folder(&self.layout, &ids, folder, index, self.now()) {
             Some(next) => {
                 self.commit(next, None, &[]);

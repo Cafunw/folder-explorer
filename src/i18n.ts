@@ -369,7 +369,7 @@ const tr = {
 
   lockLayoutDesc: "Simgeler yanlışlıkla taşınmasın",
   startWithWindows: "Windows ile başlat",
-  startWithWindowsDesc: "Başlangıç klasörüne bir kısayol koyar; kayıt defterine yazmaz",
+  startWithWindowsDesc: "Oturum açılır açılmaz, masaüstüyle birlikte başlar (Görev Zamanlayıcı ile); kayıt defterine yazmaz",
   showSystemIcons: "Sistem simgelerini göster",
   showSystemIconsDesc: "Bu Bilgisayar, Geri Dönüşüm Kutusu…",
   editFolder: "Grubu düzenle",
@@ -613,11 +613,7 @@ const tr = {
   lowRamWhy: {
     restart: "Folder Explorer bir sonraki açılışta bu modla başlar.",
     crashed: "Bu sürümde iki kez çöktüğü için şu an kullanılmıyor. Yeniden denemek için kapatıp aç.",
-    groups: "Şu an kullanılmıyor: kutu, yığın, sekme ve akıllı, canlı, geçici ya da en çok kullanılanlar grupları bu modda henüz yok.",
-    headings: "Şu an kullanılmıyor: başlık ve ayraçlar bu modda henüz yok.",
-    pack: "Şu an kullanılmıyor: simge paketleri bu modda henüz yok.",
-    wallpaper: "Şu an kullanılmıyor: Folder Explorer'ın kendi duvar kağıdı, bulanıklık ve karartma bu modda henüz yok.",
-    accent: "Şu an kullanılmıyor: vurgu rengini duvar kağıdından almak bu modda henüz yok.",
+    wallpaper: "Şu an kullanılmıyor: hareketli duvar kağıdının (Wallpaper Engine gibi) üstündeki bulanıklık bu modda yok.",
   },
   gameModeSetting: "Oyun modu",
   gameModeSettingDesc:

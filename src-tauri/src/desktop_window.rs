@@ -25,8 +25,8 @@ use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Shell::Common::{ITEMIDLIST, STRRET};
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, IFolderView, IShellBrowser, IShellFolder, IShellWindows, SetWindowSubclass,
-    ShellWindows, StrRetToStrW, SHGDN_FORPARSING, SID_STopLevelBrowser, SVGIO_ALLVIEW,
+    DefSubclassProc, IFolderView, IShellBrowser, IShellFolder, IShellWindows, SHAppBarMessage, SetWindowSubclass,
+    ShellWindows, StrRetToStrW, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, SHGDN_FORPARSING, SID_STopLevelBrowser, SVGIO_ALLVIEW,
     SWC_DESKTOP, SWFO_NEEDDISPATCH,
 };
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_EXCLUDED_FROM_PEEK};
@@ -595,6 +595,35 @@ pub fn capture_windows_layout_sta() -> Result<WindowsLayout, String> {
         }
         Ok(WindowsLayout { spacing, items })
     }
+}
+
+/// Looks again and again until it is `done`; false = it still wasn't after `most`.
+fn wait_until(done: impl Fn() -> bool, most: Duration) -> bool {
+    let start = std::time::Instant::now();
+    while !done() {
+        if start.elapsed() >= most {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    true
+}
+
+/// At sign-in the app starts before Explorer (startup.rs). Waits for Windows' desktop, which ours lies on, and
+/// a moment for the taskbar, which the icons leave room for.
+pub fn wait_for_explorer() {
+    if !wait_until(|| find_listview().is_some(), Duration::from_secs(60)) {
+        return; // another shell
+    }
+    let room_for_taskbar = || {
+        let hidden = || unsafe {
+            let mut d = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, ..Default::default() };
+            SHAppBarMessage(ABM_GETSTATE, &mut d) as u32 & ABS_AUTOHIDE != 0
+        };
+        let there = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok_and(|h| !h.is_invalid());
+        there && (env::monitors().iter().any(|m| m.primary && m.work != m.bounds) || hidden())
+    };
+    wait_until(room_for_taskbar, Duration::from_millis(1500));
 }
 
 pub fn init_windows_layout() {
@@ -1684,6 +1713,17 @@ mod tests {
         assert!(!should_restart(Duration::from_secs(19), false));
         assert!(!should_restart(Duration::ZERO, false));
         assert!(!should_restart(Duration::from_secs(3600), true));
+    }
+
+    #[test]
+    fn waiting_ends_as_soon_as_it_is_done_or_when_the_time_is_up() {
+        let looked = std::cell::Cell::new(0);
+        let third = || {
+            looked.set(looked.get() + 1);
+            looked.get() == 3
+        };
+        assert!(wait_until(third, Duration::from_secs(30)) && looked.get() == 3);
+        assert!(!wait_until(|| false, Duration::from_millis(20)));
     }
 
     #[test]

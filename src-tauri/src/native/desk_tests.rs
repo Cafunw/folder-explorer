@@ -12,7 +12,7 @@ use super::types::*;
 use super::{model, DesktopItem};
 use crate::native_drop::Dest;
 
-fn item(id: &str, kind: &'static str) -> DesktopItem {
+pub fn item(id: &str, kind: &'static str) -> DesktopItem {
     let ext = id.rfind('.').map_or(String::new(), |d| id[d..].to_string());
     DesktopItem {
         id: id.into(),
@@ -31,7 +31,7 @@ fn item(id: &str, kind: &'static str) -> DesktopItem {
 }
 
 /// Twelve files a.txt … l.txt, one after another from the top left.
-fn desk() -> Desk {
+pub fn desk() -> Desk {
     let items = ('a'..='l').map(|c| item(&format!("{c}.txt"), "file")).collect();
     let mut d = Desk::new(grid::test_env((1920, 1080), (1920, 1032), 48), default_settings(), model::empty_layout(), (1920, 1080), 0, true);
     d.apply_items(items, &[]);
@@ -41,7 +41,7 @@ fn desk() -> Desk {
 }
 
 /// Lets `ms` pass, a frame every 10 ms, like window.rs does.
-fn wait(d: &mut Desk, ms: i64) {
+pub fn wait(d: &mut Desk, ms: i64) {
     for _ in 0..ms / 10 {
         d.skew += 10;
         d.tick();
@@ -49,30 +49,30 @@ fn wait(d: &mut Desk, ms: i64) {
     }
 }
 
-fn centre(d: &Desk, id: &str) -> (f64, f64) {
+pub fn centre(d: &Desk, id: &str) -> (f64, f64) {
     let b = d.icon_box(id).unwrap_or_else(|| panic!("{id} is not on the page"));
     (b.x + b.w / 2.0, b.y + b.h / 2.0)
 }
 
 /// Middle of the icon of a cell.
-fn cell(d: &Desk, c: i32, r: i32) -> (f64, f64) {
+pub fn cell(d: &Desk, c: i32, r: i32) -> (f64, f64) {
     let g = grid::primary_grid(&d.grids).unwrap();
     let b = grid::icon_box(g, c, r);
     (g.left + b.x + b.w / 2.0, g.top + b.y + b.h / 2.0)
 }
 
-fn at(d: &Desk, id: &str) -> Option<(i32, i32)> {
+pub fn at(d: &Desk, id: &str) -> Option<(i32, i32)> {
     d.layout.placements.get(id).map(|p| (p.c, p.r))
 }
 
-fn click(d: &mut Desk, (x, y): (f64, f64), ctrl: bool, in_panel: bool) {
+pub fn click(d: &mut Desk, (x, y): (f64, f64), ctrl: bool, in_panel: bool) {
     d.mouse_down(x, y, ctrl, in_panel);
     d.mouse_up(x, y);
     d.settle();
 }
 
 /// Press at `from`, then move to `to` in two steps and stay for `wait` ms.
-fn hold(d: &mut Desk, from: (f64, f64), to: (f64, f64), in_panel: bool, wait: i64) {
+pub fn hold(d: &mut Desk, from: (f64, f64), to: (f64, f64), in_panel: bool, wait: i64) {
     d.mouse_down(from.0, from.1, false, in_panel);
     d.mouse_move(from.0 + 8.0, from.1, in_panel);
     d.settle();
@@ -84,13 +84,13 @@ fn hold(d: &mut Desk, from: (f64, f64), to: (f64, f64), in_panel: bool, wait: i6
     d.settle();
 }
 
-fn drag(d: &mut Desk, from: (f64, f64), to: (f64, f64)) {
+pub fn drag(d: &mut Desk, from: (f64, f64), to: (f64, f64)) {
     hold(d, from, to, false, 0);
     d.mouse_up(to.0, to.1);
     d.settle();
 }
 
-fn key(d: &mut Desk, key: &str, ctrl: bool, shift: bool) -> bool {
+pub fn key(d: &mut Desk, key: &str, ctrl: bool, shift: bool) -> bool {
     let code = key.chars().next().filter(|c| key.len() == 1 && c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase());
     d.key(&KeyPress { key: key.into(), code, ctrl, shift, ..Default::default() }, (960.0, 500.0))
 }
@@ -627,20 +627,20 @@ fn an_inner_group_slides_in() {
 
 /// The canvas window.rs keeps: only what changed is painted on it. Every frame it must look like a
 /// picture painted from scratch.
-struct Screen {
+pub struct Screen {
     c: Canvas,
-    name: &'static str,
+    pub name: &'static str,
 }
 
 impl Screen {
-    fn new(d: &mut Desk, name: &'static str) -> Screen {
+    pub fn new(d: &mut Desk, name: &'static str) -> Screen {
         let mut c = Canvas::new(d.w, d.h).unwrap();
         d.take_dirty();
         d.draw(&mut c);
         Screen { c, name }
     }
 
-    fn frame(&mut self, d: &mut Desk) {
+    pub fn frame(&mut self, d: &mut Desk) {
         d.settle();
         for a in d.take_dirty() {
             self.c.set_clip(a);
@@ -654,7 +654,7 @@ impl Screen {
         }
     }
 
-    fn run(&mut self, d: &mut Desk, ms: i64) {
+    pub fn run(&mut self, d: &mut Desk, ms: i64) {
         for _ in 0..ms / 40 {
             d.skew += 40;
             d.tick();
@@ -957,7 +957,7 @@ fn files_on_a_real_folder_move_into_it() {
 }
 
 /// A 150 % laptop with a 100 % screen on its left, a little lower: the window spans both, in the laptop's scale.
-fn two_screens() -> Desk {
+pub fn two_screens() -> Desk {
     let mut env = grid::test_env((2880, 1800), (2880, 1728), 48);
     env.monitors[0].scale = 1.5;
     let left = crate::env::Rect { x: -1920, y: 200, width: 1920, height: 1080 };
@@ -1016,14 +1016,6 @@ fn two_screens_of_different_scale() {
     }
 }
 
-#[test]
-fn actions_only_the_page_knows_are_passed_on() {
-    let mut d = desk();
-    for id in ["newsmart", "newlive", "newfrequent", "newheading", "newdivider", "display", "terminal"] {
-        assert!(!d.action(id, None), "{id}");
-    }
-    assert!(d.action("newgroup", None));
-}
 
 /// The desktop (with a group, a selected icon, a hovered one, two pages) and the open group, as pixels.
 /// `raw` = settings as they are saved.
@@ -1034,7 +1026,7 @@ fn looks_like(raw: serde_json::Value) -> (Vec<u32>, Vec<u32>) {
     d.apply_items(items, &[]);
     d.fx.calm = true;
     let g = grid::primary_grid(&d.grids).unwrap().monitor_id.clone();
-    let (mut l, f) = model::create_folder_at(&d.layout, &d.grids, &Placement::new(&g, 0, 3, 0), "Group", None, &["a.txt".into(), "b.txt".into()], 0);
+    let (mut l, f) = model::create_folder_at(&d.layout, &d.grids, model::FolderSpot::Cell(&Placement::new(&g, 0, 3, 0)), "Group", None, &["a.txt".into(), "b.txt".into()], 0);
     l.placements.insert("l.txt".into(), Placement::new(&g, 1, 0, 0));
     d.commit(l, None, &[]);
     d.select(vec!["c.txt".into()]);
