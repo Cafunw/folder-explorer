@@ -6,21 +6,18 @@ use std::collections::VecDeque;
 use std::sync::{mpsc, Mutex, OnceLock};
 
 use serde::Deserialize;
-use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
+use windows::core::{w, Interface, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::Com::{CoCreateInstance, IDataObject, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    IAssocHandler, IContextMenu, IContextMenu2, IContextMenu3, IShellExtInit, IShellFolder, ILFindLastID,
-    SHAssocEnumHandlers, SHBindToParent, SHGetDesktopFolder, SHOpenWithDialog, ASSOC_FILTER_RECOMMENDED,
-    CLSID_NewMenu, CMF_CANRENAME, CMF_EXTENDEDVERBS, CMF_NORMAL,
-    GCS_VERBW, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO,
+    IContextMenu, IContextMenu2, IContextMenu3, IShellFolder, ILFindLastID, SHBindToParent, SHGetDesktopFolder,
+    CMF_CANRENAME, CMF_EXTENDEDVERBS, CMF_NORMAL, GCS_VERBW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos,
-    GetMenuItemCount, GetMenuItemInfoW, GetMessageW, GetSubMenu, InsertMenuItemW, PostMessageW,
+    GetMenuItemCount, GetMenuItemInfoW, GetMessageW, InsertMenuItemW, PostMessageW,
     RegisterClassW, SetForegroundWindow, TrackPopupMenuEx, TranslateMessage, HMENU, MENUITEMINFOW,
     MENU_ITEM_STATE, MFS_CHECKED, MFS_DISABLED, MFT_RADIOCHECK, MFT_SEPARATOR, MFT_STRING, MIIM_FTYPE,
     MIIM_ID, MIIM_STATE, MIIM_STRING,
@@ -31,11 +28,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::{shell, util};
 
 const WM_JOB: u32 = WM_APP + 7;
-/// Command id ranges inside one tracked menu: the shell's, Windows' New menu, ours.
+/// Command id ranges inside one tracked menu: the shell's, ours.
 const SHELL_FIRST: u32 = 1;
 const SHELL_LAST: u32 = 0x6FFF;
-const NEW_FIRST: u32 = 0x7000;
-const NEW_LAST: u32 = 0x7FFF;
 const OWN_FIRST: u32 = 0x8000;
 
 /// Entries of an OS-rendered menu for app objects, such as virtual headings.
@@ -60,25 +55,9 @@ struct Session {
     key: String,
     paths: Vec<String>,
     classic: Option<Classic>,
-    data: Option<IDataObject>,
-    open_with: Option<Vec<IAssocHandler>>,
 }
 
 impl Drop for Classic {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DestroyMenu(self.menu);
-        }
-    }
-}
-
-/// Windows' New-menu handler for the desktop folder and its menu.
-struct NewMenu {
-    cm: IContextMenu,
-    menu: HMENU,
-}
-
-impl Drop for NewMenu {
     fn drop(&mut self) {
         unsafe {
             let _ = DestroyMenu(self.menu);
@@ -91,7 +70,6 @@ static JOBS: Mutex<VecDeque<Job>> = Mutex::new(VecDeque::new());
 
 thread_local! {
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
-    static NEW_MENU: RefCell<Option<NewMenu>> = const { RefCell::new(None) };
     /// handlers that get the menu messages while a classic menu is tracked
     static ACTIVE: RefCell<Vec<IContextMenu>> = const { RefCell::new(Vec::new()) };
     static TRACKING: Cell<bool> = const { Cell::new(false) };
@@ -209,7 +187,7 @@ fn session<T>(paths: &[String], f: impl FnOnce(&mut Session) -> Result<T, String
     SESSION.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.as_ref().map(|s| s.key != key).unwrap_or(true) {
-            *slot = Some(Session { key, paths: paths.to_vec(), classic: None, data: None, open_with: None });
+            *slot = Some(Session { key, paths: paths.to_vec(), classic: None });
         }
         f(slot.as_mut().unwrap())
     })
@@ -260,42 +238,6 @@ unsafe fn ensure_classic(s: &mut Session, hwnd: HWND) -> Result<(), String> {
     Ok(())
 }
 
-unsafe fn ensure_open_with(s: &mut Session, hwnd: HWND) {
-    if s.open_with.is_some() {
-        return;
-    }
-    s.open_with = Some(if s.paths.len() == 1 { assoc_handlers(&s.paths[0]) } else { vec![] });
-    if s.data.is_none() && !s.paths.is_empty() {
-        s.data = ui_object(&s.paths, hwnd).ok();
-    }
-}
-
-/// Windows' own New submenu for the user's desktop folder.
-unsafe fn build_new_menu() -> Result<NewMenu, String> {
-    let init: IShellExtInit = CoCreateInstance(&CLSID_NewMenu, None, CLSCTX_INPROC_SERVER).map_err(|e| e.message())?;
-    let pidl = shell::parse_pidl(&util::user_desktop_dir())?;
-    init.Initialize(Some(pidl.0 as *const _), None::<&IDataObject>, None).map_err(|e| e.message())?;
-    let cm: IContextMenu = init.cast().map_err(|e| e.message())?;
-    let menu = CreatePopupMenu().map_err(|e| e.message())?;
-    if let Err(e) = cm.QueryContextMenu(menu, 0, NEW_FIRST, NEW_LAST, CMF_NORMAL).ok() {
-        let _ = DestroyMenu(menu);
-        return Err(e.message());
-    }
-    let sub = GetSubMenu(menu, 0);
-    if sub.is_invalid() {
-        let _ = DestroyMenu(menu);
-        return Err(crate::lang::t("the New menu is empty", "Yeni menüsü boş").into());
-    }
-    // the handler fills its submenu only when it is about to open
-    if let Ok(cm3) = cm.cast::<IContextMenu3>() {
-        let mut res = LRESULT(0);
-        let _ = cm3.HandleMenuMsg2(WM_INITMENUPOPUP, WPARAM(sub.0 as usize), LPARAM(0), Some(&mut res));
-    } else if let Ok(cm2) = cm.cast::<IContextMenu2>() {
-        let _ = cm2.HandleMenuMsg(WM_INITMENUPOPUP, WPARAM(sub.0 as usize), LPARAM(0));
-    }
-    Ok(NewMenu { cm, menu })
-}
-
 // ---------------------------------------------------------------- reading menus
 
 struct Entry {
@@ -336,32 +278,6 @@ unsafe fn command_verb(cm: &IContextMenu, offset: usize) -> Option<String> {
         .ok()?;
     let s = util::wide_to_string(&buf);
     (!s.is_empty()).then_some(s)
-}
-
-fn assoc_handlers(path: &str) -> Vec<IAssocHandler> {
-    let p = std::path::Path::new(path);
-    let Some(ext) = p.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())) else { return vec![] };
-    if p.is_dir() || [".exe", ".lnk", ".url", ".bat", ".cmd", ".com", ".msi", ".scr", ".pif"].contains(&ext.as_str()) {
-        return vec![];
-    }
-    let mut out = Vec::new();
-    unsafe {
-        let Ok(en) = SHAssocEnumHandlers(&HSTRING::from(ext.as_str()), ASSOC_FILTER_RECOMMENDED) else { return out };
-        loop {
-            let mut one: [Option<IAssocHandler>; 1] = [None];
-            let mut got = 0u32;
-            if en.Next(&mut one, Some(&mut got)).is_err() || got == 0 {
-                break;
-            }
-            if let Some(h) = one[0].take() {
-                out.push(h);
-            }
-            if out.len() >= 12 {
-                break;
-            }
-        }
-    }
-    out
 }
 
 unsafe fn invoke_offset(cm: &IContextMenu, offset: usize, hwnd: HWND, pt: Option<POINT>) -> Result<(), String> {
@@ -509,44 +425,3 @@ pub fn invoke_verb(paths: Vec<String>, verbs: Vec<String>) -> Result<bool, Strin
     })?
 }
 
-/// An entry of the desktop's New ▸ list (ids from `MenuExtra::new_items`).
-pub fn invoke_new(id: u32) -> Result<(), String> {
-    run(move |hwnd| unsafe {
-        if NEW_MENU.with(|n| n.borrow().is_none()) {
-            NEW_MENU.with(|n| *n.borrow_mut() = build_new_menu().ok());
-        }
-        NEW_MENU.with(|n| {
-            let n = n.borrow();
-            let m = n.as_ref().ok_or(crate::lang::t("there is no New menu", "Yeni menüsü yok"))?;
-            if !(NEW_FIRST..=NEW_LAST).contains(&id) {
-                return Err(crate::lang::t("invalid item", "geçersiz öğe").to_string());
-            }
-            invoke_offset(&m.cm, (id - NEW_FIRST) as usize, hwnd, None)
-        })
-    })?
-}
-
-/// Open with ▸: app `index` from `MenuExtra::open_with`, or `None` for Windows' "choose another app".
-pub fn open_with(paths: Vec<String>, index: Option<usize>) -> Result<(), String> {
-    run(move |hwnd| {
-        session(&paths, |s| unsafe {
-            match index {
-                Some(i) => {
-                    ensure_open_with(s, hwnd);
-                    let h = s.open_with.as_ref().and_then(|l| l.get(i)).ok_or(crate::lang::t("app not found", "uygulama bulunamadı"))?;
-                    let data = s.data.as_ref().ok_or(crate::lang::t("item not found", "öğe bulunamadı"))?;
-                    h.Invoke(data).map_err(|e| e.message())
-                }
-                None => {
-                    let file = HSTRING::from(s.paths.first().ok_or(crate::lang::t("no item", "öğe yok"))?.as_str());
-                    let info = OPENASINFO {
-                        pcszFile: PCWSTR(file.as_ptr()),
-                        pcszClass: PCWSTR::null(),
-                        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
-                    };
-                    SHOpenWithDialog(Some(hwnd), &info).map_err(|e| e.message())
-                }
-            }
-        })
-    })?
-}

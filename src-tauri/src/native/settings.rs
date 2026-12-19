@@ -8,7 +8,6 @@ use serde_json::Value;
 
 use super::shortcuts::normalize_shortcuts;
 use super::types::*;
-use super::visual::draws_wallpaper;
 
 fn default_wallpaper() -> WallpaperSpec {
     WallpaperSpec {
@@ -109,13 +108,6 @@ pub fn default_settings() -> Settings {
         custom_look: None,
     }
 }
-
-pub const ACCENTS: [&str; 10] = [
-    "#3b82f6", "#6366f1", "#8b5cf6", "#ec4899", "#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#64748b",
-];
-
-pub const FOLDER_COLORS: [&str; 9] =
-    ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#8b5cf6", "#ec4899", "#64748b"];
 
 // ---------------------------------------------------------------- reading unknown JSON
 
@@ -677,12 +669,6 @@ pub fn theme_of(s: &Settings, system_dark: bool, wallpaper_accent: Option<&str>)
     }
 }
 
-/// Some wallpaper (main, night or a page's own) is painted by us, not Windows' own shown through.
-pub fn paints_wallpaper(wp: &WallpaperSettings) -> bool {
-    let draws = |x: &WallpaperSpec| draws_wallpaper(x, false, false);
-    draws(&wp.spec) || (wp.day_night.enabled && draws(&wp.day_night.night)) || wp.per_page.values().any(draws)
-}
-
 // ---------------------------------------------------------------- motion
 
 /// Seconds; `bounce` 0..1 as framer-motion's duration-based springs take it. Duration 0 = jump.
@@ -691,9 +677,6 @@ pub struct Spring {
     pub duration: f64,
     pub bounce: f64,
 }
-
-pub const SPRING_DURATION: f64 = 0.42;
-pub const SPRING_BOUNCE: f64 = 0.18;
 
 /// Spring transition honouring the animation speed, stiffness and bounce settings; `duration` and
 /// `bounce` are the effect's own, usually `SPRING_DURATION` and `SPRING_BOUNCE`.
@@ -704,7 +687,6 @@ pub fn spring(a: &AnimationSettings, duration: f64, bounce: f64) -> Spring {
     Spring { duration: duration / (a.speed * a.stiffness), bounce: (bounce * a.bounce).min(0.9) }
 }
 
-pub const TWEEN_DURATION: f64 = 0.2;
 /// cubic-bezier control points of every tween
 pub const TWEEN_EASE: [f64; 4] = [0.2, 0.8, 0.2, 1.0];
 
@@ -834,11 +816,10 @@ mod tests {
     fn motion_follows_the_animation_settings() {
         let mut a = default_settings().animation;
         (a.speed, a.stiffness, a.bounce) = (2.0, 0.5, 2.0);
-        assert_eq!(spring(&a, SPRING_DURATION, SPRING_BOUNCE), Spring { duration: 0.42, bounce: 0.36 });
+        assert_eq!(spring(&a, 0.42, 0.18), Spring { duration: 0.42, bounce: 0.36 });
         assert_eq!(spring(&a, 0.42, 0.6).bounce, 0.9);
-        assert_eq!(tween(&a, TWEEN_DURATION), 0.1);
+        assert_eq!(tween(&a, 0.2), 0.1);
         a.reduce_motion = true;
-        assert_eq!(spring(&a, 0.42, 0.18).duration, 0.0);
-        assert_eq!(tween(&a, 0.2), 0.0);
+        assert_eq!((spring(&a, 0.42, 0.18).duration, tween(&a, 0.2)), (0.0, 0.0));
     }
 }

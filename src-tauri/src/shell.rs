@@ -149,16 +149,6 @@ pub fn open_item(path: String) -> Result<(), String> {
     execute(&path, None, None)
 }
 
-/// The first of `verbs` that works ("opennewtab", "opennewwindow"…), else the default verb.
-pub fn open_with_verb(path: String, verbs: Vec<String>) -> Result<(), String> {
-    for v in &verbs {
-        if execute(&path, Some(v), None).is_ok() {
-            return Ok(());
-        }
-    }
-    execute(&path, None, None)
-}
-
 /// "Terminalde Aç": Windows Terminal in `dir` (the console host when Terminal is missing).
 pub fn open_terminal(dir: String) -> Result<(), String> {
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
@@ -224,22 +214,12 @@ pub fn clipboard_paths() -> Result<(Vec<String>, bool), String> {
     })?
 }
 
-/// "Yapıştır" on the desktop: the clipboard's files are copied, or moved after "Kes". With
-/// `shortcuts` ("Kısayol yapıştır") shortcuts to them are created instead. Returns the new paths.
-pub fn paste(shortcuts: bool) -> Result<Vec<String>, String> {
+/// "Yapıştır" on the desktop: the clipboard's files are copied, or moved after "Kes". Returns the new
+/// paths.
+pub fn paste() -> Result<Vec<String>, String> {
     let (paths, cut) = clipboard_paths()?;
     if paths.is_empty() {
         return Ok(vec![]);
-    }
-    if shortcuts {
-        let desktop = util::user_desktop_dir();
-        return Ok(paths
-            .iter()
-            .filter_map(|p| {
-                let name = Path::new(p).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                create_shortcut_in(desktop.clone(), p.clone(), format!("{name} - {}", crate::lang::t("Shortcut", "Kısayol"))).ok()
-            })
-            .collect());
     }
     transfer(paths, if cut { Transfer::Move } else { Transfer::Copy })
 }
@@ -324,21 +304,6 @@ pub fn show_properties(path: String) -> Result<(), String> {
             Err(crate::lang::t("couldn't open Properties", "özellikler açılamadı").into())
         }
     }
-}
-
-/// "Yönetici olarak çalıştır" (the UAC prompt appears as usual).
-pub fn run_as_admin(path: String) -> Result<(), String> {
-    util::run_sta(move || unsafe {
-        let file = HSTRING::from(fs_norm(&path));
-        let dir = HSTRING::from(util::parent_dir(&path));
-        let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
-        sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        sei.lpVerb = w!("runas");
-        sei.lpFile = PCWSTR(file.as_ptr());
-        sei.lpDirectory = PCWSTR(dir.as_ptr());
-        sei.nShow = SW_SHOWNORMAL.0;
-        ShellExecuteExW(&mut sei).map_err(|e| e.message())
-    })?
 }
 
 fn file_op() -> Result<IFileOperation, String> {

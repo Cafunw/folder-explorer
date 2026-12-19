@@ -27,16 +27,11 @@ export const api = {
   classicMenu: (paths: string[], at: [number, number] | null) =>
     invoke<string | null>("classic_menu", { paths, at }),
   shellVerb: (paths: string[], verbs: string[]) => invoke<boolean>("shell_verb", { paths, verbs }),
-  newItem: (id: number) => invoke<void>("new_item", { id }),
-  openWith: (paths: string[], index: number | null) => invoke<void>("open_with", { paths, index }),
-  openVerb: (path: string, verbs: string[]) => invoke<void>("open_verb", { path, verbs }),
   openTerminal: (dir: string) => invoke<void>("open_terminal", { dir }),
-  compress: (paths: string[], format: string) => invoke<string>("compress", { paths, format }),
-  pasteFiles: (shortcuts: boolean) => invoke<string[]>("paste_files", { shortcuts }),
+  pasteFiles: () => invoke<string[]>("paste_files"),
   clipboardFiles: (paths: string[], cut: boolean) => invoke<void>("clipboard_files", { paths, cut }),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   showProperties: (path: string) => invoke<void>("show_properties", { path }),
-  runAsAdmin: (path: string) => invoke<void>("run_as_admin", { path }),
   debugLog: (line: string) => invoke<void>("debug_log", { line }),
   /** `permanent`: deleted for good (Shift+Delete), Windows asks first. False: cancelled in Windows' confirmation. */
   recycle: (paths: string[], permanent = false) => invoke<boolean>("recycle", { paths, permanent }),

@@ -47,13 +47,6 @@ function markUnlocked(id: string) {
   scheduleRelock(id);
 }
 
-/** Lock every group again (tray / command palette could use it). */
-export function relockAll() {
-  timers.forEach((t) => window.clearTimeout(t));
-  timers.clear();
-  useUnlocked.setState({ ids: new Set() });
-}
-
 useDesk.subscribe((s, prev) => {
   if (s.panel === prev.panel) return;
   const open = new Set(s.panel?.stack ?? []);

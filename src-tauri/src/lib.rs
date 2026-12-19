@@ -1,6 +1,5 @@
 //! Folder Explorer — Rust side. See docs/ARCHITECTURE.md.
 
-mod archive;
 mod commands;
 mod ctxmenu;
 mod desktop_window;
@@ -126,16 +125,11 @@ pub fn run() {
             commands::native_menu,
             commands::classic_menu,
             commands::shell_verb,
-            commands::new_item,
-            commands::open_with,
-            commands::open_verb,
             commands::open_terminal,
-            commands::compress,
             commands::paste_files,
             commands::clipboard_files,
             commands::copy_text,
             commands::show_properties,
-            commands::run_as_admin,
             commands::debug_log,
             commands::recycle,
             commands::restore_from_recycle,

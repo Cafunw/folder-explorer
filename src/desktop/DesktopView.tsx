@@ -99,7 +99,7 @@ export function DesktopView() {
         else {
           // the tray's Yeni ▸ entries and Simgeleri düzenle: menu actions without a cell (first free one)
           useDesk.setState({ panel: null });
-          void runMenuAction({ id: p.action, target: "desktop", ids: [], paths: [], at: [0, 0], cell: null, canPaste: false });
+          void runMenuAction({ id: p.action });
         }
       }),
     );

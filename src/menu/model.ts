@@ -3,14 +3,12 @@ import { t } from "../i18n";
 import { menuHint, type ShortcutMap } from "../shortcuts";
 import type { Placement } from "../types";
 
+/** `cell`: where a new thing goes (the first free cell without one). */
 export type MenuPick = {
   id: string;
-  target: "items" | "desktop";
-  ids: string[];
-  paths: string[];
-  at: [number, number];
-  cell: Placement | null;
-  canPaste: boolean;
+  ids?: string[];
+  paths?: string[];
+  cell?: Placement | null;
 };
 
 export const ICON_SCALES = { large: 2, medium: 1, small: 0.67 } as const;

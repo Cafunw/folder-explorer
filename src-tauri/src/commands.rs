@@ -9,7 +9,7 @@ use crate::items::{self, DesktopItem};
 use crate::shell::{self, StartApp};
 use crate::store::{self, BackupInfo, PersistedState};
 use crate::wallpaper::{self, WallpaperInfo};
-use crate::{archive, ctxmenu, desktop_window, util, windows_mgr};
+use crate::{ctxmenu, desktop_window, util, windows_mgr};
 
 type R<T> = Result<T, String>;
 
@@ -83,33 +83,13 @@ pub async fn shell_verb(paths: Vec<String>, verbs: Vec<String>) -> R<bool> {
 }
 
 #[tauri::command]
-pub async fn new_item(id: u32) -> R<()> {
-    blocking(move || ctxmenu::invoke_new(id)).await
-}
-
-#[tauri::command]
-pub async fn open_with(paths: Vec<String>, index: Option<usize>) -> R<()> {
-    blocking(move || ctxmenu::open_with(paths, index)).await
-}
-
-#[tauri::command]
-pub async fn open_verb(path: String, verbs: Vec<String>) -> R<()> {
-    blocking(move || shell::open_with_verb(path, verbs)).await
-}
-
-#[tauri::command]
 pub async fn open_terminal(dir: String) -> R<()> {
     blocking(move || shell::open_terminal(dir)).await
 }
 
 #[tauri::command]
-pub async fn compress(paths: Vec<String>, format: String) -> R<String> {
-    blocking(move || archive::compress(paths, format)).await
-}
-
-#[tauri::command]
-pub async fn paste_files(shortcuts: Option<bool>) -> R<Vec<String>> {
-    blocking(move || shell::paste(shortcuts.unwrap_or(false))).await
+pub async fn paste_files() -> R<Vec<String>> {
+    blocking(shell::paste).await
 }
 
 #[tauri::command]
@@ -125,11 +105,6 @@ pub async fn copy_text(text: String) -> R<()> {
 #[tauri::command]
 pub async fn show_properties(path: String) -> R<()> {
     blocking(move || shell::show_properties(path)).await
-}
-
-#[tauri::command]
-pub async fn run_as_admin(path: String) -> R<()> {
-    blocking(move || shell::run_as_admin(path)).await
 }
 
 /// TEMPORARY: the UI writes diagnostics lines (see diag.rs).

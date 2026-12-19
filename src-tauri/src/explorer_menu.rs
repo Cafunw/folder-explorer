@@ -203,7 +203,7 @@ fn refocus_desktop() {
 /// that Explorer wants renamed is renamed by us instead. Creating can take a few seconds (templates).
 pub fn observe_desktop_menu(token: u64) {
     let action = serde_json::json!({
-        "id": "renameNew", "target": "desktop", "ids": [], "paths": [], "at": [0, 0], "cell": null, "canPaste": false,
+        "id": "renameNew",
     });
     observe_menu(token, Duration::from_secs(5), action);
 }

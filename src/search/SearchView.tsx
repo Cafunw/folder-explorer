@@ -46,7 +46,7 @@ const GROUP_LABEL: Record<Group, string> = {
 
 /** Runs in the desktop window: the same `menu-action` its right-click menu sends. */
 const menuAction = (id: string) => () => {
-  const pick: MenuPick = { id, target: "desktop", ids: [], paths: [], at: [0, 0], cell: null, canPaste: false };
+  const pick: MenuPick = { id };
   return emitToWindow("desktop", "menu-action", pick);
 };
 /** Desktop actions that are not menu entries (DesktopView handles `palette-action`). */

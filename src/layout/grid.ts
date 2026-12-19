@@ -147,10 +147,6 @@ export function cellAt(g: GridInfo, lx: number, ly: number) {
 export const cellKey = (m: string, p: number, c: number, r: number) => `${m}|${p}|${c}|${r}`;
 export const placementKey = (pl: Placement) => cellKey(pl.m, pl.p, pl.c, pl.r);
 
-export function inBounds(g: GridInfo, c: number, r: number) {
-  return c >= 0 && r >= 0 && c < g.cols && r < g.rows;
-}
-
 /** Keys of every cell an entry covers: w × h cells from its top-left cell (unset = 1 × 1). */
 export function coveredKeys(pl: Placement): string[] {
   const w = pl.w ?? 1;

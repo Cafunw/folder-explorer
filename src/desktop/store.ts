@@ -154,11 +154,11 @@ export function expectItemAt(id: string, pl: Placement) {
 }
 
 /**
- * Something on the desktop menu is about to create items (New ▸, Paste, Compress): whatever brand-new
- * items appear next land near `placement`; with `rename`, a single new item starts being renamed.
+ * Something on the desktop menu is about to create items (New ▸, Paste): whatever brand-new items
+ * appear next land near `placement`.
  */
-export function expectNewItem(placement: Placement | null, rename = false) {
-  newItemHook = { placement, rename, until: Date.now() + 20000 };
+export function expectNewItem(placement: Placement | null) {
+  newItemHook = { placement, rename: false, until: Date.now() + 20000 };
 }
 
 /** The single item the last New ▸ / Paste made, while `renameNewItem` may still want it. */
@@ -575,10 +575,6 @@ export function setPage(monitorId: string, page: number) {
   if ((get().pages[monitorId] ?? 0) !== p) playSound("page");
   const pages = { ...get().pages, [monitorId]: p };
   set({ pages });
-}
-
-export function selectOnly(ids: string[]) {
-  set({ selection: new Set(ids) });
 }
 
 // The desktop window is raised over the app windows only while a panel or dialog is open, however

@@ -6,7 +6,6 @@ use super::card::{Leaving, Opening};
 use super::desk::{Desk, Do};
 use super::fx::{card_motion, Origin};
 use super::grid::{self, GridInfo};
-use super::kinds::bubble_cols;
 use super::live::Veil;
 use super::model;
 use super::paint::{Area, Bitmap, RectF};
@@ -86,6 +85,11 @@ impl Geometry {
         let head = self.y0 - PAD_Y;
         RectF::new(self.card.x, self.card.y + head, self.card.w, self.card.h - head)
     }
+}
+
+/// Columns of the grid bubble a large stack opens as.
+fn bubble_cols(n: usize) -> usize {
+    ((n as f64).sqrt().ceil() as usize).clamp(3, 6)
 }
 
 /// `n` entries (at least one slot is shown).

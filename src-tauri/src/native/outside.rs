@@ -9,7 +9,7 @@ use super::input::DropKind;
 use super::model::{self, is_folder_id, is_heading_id};
 use super::sound::Sound;
 use super::types::*;
-use super::{blocks, model::FolderSpot};
+use super::blocks;
 use crate::lang::t;
 use crate::native_drop::Dest;
 
@@ -141,7 +141,7 @@ impl Desk {
                 let made = model::merge_into_new_folder(&next, &with, &known, name, color.as_deref(), now).or_else(|| {
                     // only new files: the target alone becomes a group first
                     let at = next.placements.get(&with)?.clone();
-                    Some(model::create_folder_at(&next, &self.grids, FolderSpot::Cell(&at), name, color.as_deref(), &[with], now))
+                    Some(model::create_folder_at(&next, &self.grids, &at, name, color.as_deref(), &[with], now))
                 });
                 made.map(|(l, id)| {
                     next = l;

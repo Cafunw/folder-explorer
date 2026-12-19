@@ -447,15 +447,11 @@ allowed for that window, and `cargo check` fails on a permission name that doesn
 | `classic_menu` | `{ paths, at }` | `string \| null` | Classic native Shell menu for non-desktop live-folder entries; rename/delete return to their undo flow. |
 | `native_menu` | `{ items, at }` | `string \| null` | Native Win32 popup for app-only headings/dividers; returns the selected action ID. |
 | `shell_verb` | `{ paths, verbs }` | `boolean` | runs the first of `verbs` (`pintohome`, `pintohomefile`, `PinToStartScreen`, `Windows.ModernShare`, `empty`, `properties`, `runas`, `opencontaining`…) the item's classic menu offers; false = none |
-| `new_item` | `{ id }` | `()` | an entry of Windows' New ▸ list (`menu-extra.newItems`), on the desktop |
-| `open_with` | `{ paths, index }` | `()` | Open with ▸ app `index` (`menu-extra.openWith`), `null` = Windows' "Başka bir uygulama seçin" dialog |
-| `open_verb` | `{ path, verbs }` | `()` | `ShellExecuteEx` with the first verb that works (`opennewtab`, `opennewwindow`) |
 | `open_terminal` | `{ dir }` | `()` | Windows Terminal (`wt.exe -d .`), else cmd, with `dir` only as the process working directory, never on a command line: wt splits at `;` and cmd expands `%VAR%`, so a folder name could start a program (`terminal_commands`) |
-| `compress` | `{ paths, format: "zip" \| "7z" \| "tar" }` | `string` | "Şuna sıkıştır…": an archive next to the first item, via Windows' own libarchive (`archiveint.dll`, UTF-8 names); returns its path |
-| `paste_files` | `{ shortcuts?: boolean }` | `string[]` | Paste / Paste shortcut onto the desktop from the clipboard (`CF_HDROP` + `Preferred DropEffect`), through `IFileOperation` |
+| `paste_files` | — | `string[]` | Paste onto the desktop from the clipboard (`CF_HDROP` + `Preferred DropEffect`), through `IFileOperation` |
 | `clipboard_files` | `{ paths, cut }` | `()` | Explorer's Copy / Cut: the shell data object on the clipboard (`OleSetClipboard` + flush; cut adds `Preferred DropEffect` = move). No shell extensions, so instant. |
 | `copy_text` | `{ text }` | `()` | text to the clipboard ("Yol olarak kopyala") |
-| `show_properties` / `run_as_admin` | `{ path }` | `()` | `SHObjectProperties` / `ShellExecuteEx` verb `runas` |
+| `show_properties` | `{ path }` | `()` | `SHObjectProperties` |
 | `recycle` | `{ paths, permanent? }` | `bool` | IFileOperation + FOFX_RECYCLEONDELETE / FOF_ALLOWUNDO; `permanent` (Shift+Delete) without them, Windows asks first. `false` = "No" in Windows' confirmation |
 | `restore_from_recycle` | `{ paths }` | `string[]` | restores the most recently deleted entries with these original paths ("undelete" verb); returns restored paths |
 | `rename_item` | `{ path, newName, exact? }` | `string` (new path) | `newName` is a display name and keeps a hidden extension (.lnk, known types), unless `exact`: then it is the whole file name (undo / redo replay recorded names) |
@@ -555,7 +551,6 @@ buffers, least recently used out first). `OPTIONS` preflights get `Access-Contro
 | `update-available` | `{ version: string }` | to `desktop`: the daily check found a newer release (see *Updates*) |
 | `desktop-raised` | `{ raised: boolean }` | |
 | `menu-open` | `MenuRequest` | to `menu` (see `open_menu`) |
-| `menu-extra` | `{ key, verbs?, newItems?, openWith? }` | to `menu`: what the shell offers for the open menu (`key` = `menuKey(paths)`) |
 | `search-open` | `{ initial: string }` | to the search window |
 | `open-virtual-folder` | `{ folderId: string }` | from search to the desktop window (desktop also gets raised) |
 | `tray-action` | `{ action: "toggle-lock" \| "add-app" \| "new-group" \| <menu-action id> }` | from the tray menu: `add-app` / `new-group` raise the desktop window; the Yeni ▸ submenu (Grup, Akıllı grup, Canlı klasör, En çok kullanılanlar, Kutu, Başlık, Ayraç) and Simgeleri düzenle send the desktop's menu-action ids, which DesktopView passes to `runMenuAction` with no cell (first free spot) |

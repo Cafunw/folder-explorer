@@ -1,7 +1,6 @@
 //! Group kinds: smart rules (auto collection), frequent (usage), temp (arrival times), tabs.
 //! Pure like model.rs: operations return a new layout, None = nothing changed.
 
-use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -10,12 +9,6 @@ use super::types::*;
 use super::DesktopItem;
 
 const DAY: f64 = 24.0 * 3600.0 * 1000.0;
-pub const DEFAULT_FREQUENT_LIMIT: u32 = 12;
-pub const DEFAULT_TEMP_DAYS: f64 = 7.0;
-/// id of the tabs view's tab for the loose (non-group) children
-pub const GENERAL_TAB: &str = "general";
-/// an open counts half as much after three weeks
-const USAGE_HALF_LIFE: f64 = 21.0 * DAY;
 
 // ---------------------------------------------------------------- classification
 
@@ -360,87 +353,7 @@ pub fn record_open(l: &Layout, id: &str, now: i64) -> Option<Layout> {
     Some(l)
 }
 
-pub fn usage_score(u: &Usage, now: i64) -> f64 {
-    f64::from(u.n) * 0.5_f64.powf((now as f64 - u.last as f64).max(0.0) / USAGE_HALF_LIFE)
-}
-
-/// The most used items for which `exists` is true, best first (open count fading with time since
-/// the last open). Items inside a locked group are left out.
-pub fn frequent_items(l: &Layout, exists: impl Fn(&str) -> bool, limit: u32, now: i64) -> Vec<String> {
-    let parents = parent_map(l);
-    let locked = |id: &str| {
-        let mut guard = HashSet::new();
-        let mut cur = parents.get(id).copied();
-        while let Some(p) = cur.filter(|p| guard.insert(*p)) {
-            if l.folders.get(p).is_some_and(|f| f.lock.is_some()) {
-                return true;
-            }
-            cur = parents.get(p).copied();
-        }
-        false
-    };
-    let shown = l.usage.iter().filter(|(id, _)| exists(id) && !locked(id));
-    let mut ranked: Vec<(&String, f64, i64)> = shown.map(|(id, u)| (id, usage_score(u, now), u.last)).collect();
-    ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal).then(b.2.cmp(&a.2)));
-    ranked.into_iter().take(limit as usize).map(|(id, ..)| id.clone()).collect()
-}
-
-// ---------------------------------------------------------------- temp
-
-/// Children of a temp group that have been in it longer than its `temp_days`.
-pub fn stale_items(f: &VirtualFolder, now: i64) -> Vec<String> {
-    let Some(added) = f.added.as_ref().filter(|_| f.kind == Some(GroupKind::Temp)) else {
-        return Vec::new();
-    };
-    let ms = f.temp_days.unwrap_or(DEFAULT_TEMP_DAYS) * DAY;
-    let stale = |id: &&String| added.get(*id).is_some_and(|at| now as f64 - *at as f64 > ms);
-    f.children.iter().filter(stale).cloned().collect()
-}
-
 // ---------------------------------------------------------------- tabs
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tab {
-    pub id: String,
-    /// None = the loose children
-    pub folder_id: Option<String>,
-    pub items: Vec<String>,
-}
-
-/// A tabs group's tabs: `GENERAL_TAB` with the loose children first when there are any (or no child
-/// groups at all), then one tab per child group with its children.
-pub fn tabs_of(l: &Layout, folder_id: &str) -> Vec<Tab> {
-    let Some(f) = l.folders.get(folder_id) else { return Vec::new() };
-    let is_group = |c: &&String| is_folder_id(c) && l.folders.contains_key(*c);
-    let (groups, loose): (Vec<&String>, Vec<&String>) = f.children.iter().partition(is_group);
-    let mut tabs = Vec::new();
-    if !loose.is_empty() || groups.is_empty() {
-        let items = loose.into_iter().cloned().collect();
-        tabs.push(Tab { id: GENERAL_TAB.to_string(), folder_id: None, items });
-    }
-    for g in groups {
-        tabs.push(Tab { id: g.clone(), folder_id: Some(g.clone()), items: l.folders[g].children.clone() });
-    }
-    tabs
-}
-
-/// The open tab: the stored one while it still exists, else the first.
-pub fn active_tab_of(l: &Layout, folder_id: &str) -> String {
-    let tabs = tabs_of(l, folder_id);
-    let want = l.folders.get(folder_id).and_then(|f| f.active_tab.as_ref());
-    let open = tabs.iter().find(|t| Some(&t.id) == want).or(tabs.first());
-    open.map_or(GENERAL_TAB, |t| &t.id).to_string()
-}
-
-/// None when there is no such group or the tab is the stored one already.
-pub fn set_active_tab(l: &Layout, folder_id: &str, tab_id: &str) -> Option<Layout> {
-    if l.folders.get(folder_id)?.active_tab.as_deref() == Some(tab_id) {
-        return None;
-    }
-    let mut l = l.clone();
-    l.folders.get_mut(folder_id)?.active_tab = Some(tab_id.to_string());
-    Some(l)
-}
 
 #[cfg(test)]
 mod tests {
@@ -709,20 +622,6 @@ mod tests {
     }
 
     #[test]
-    fn an_item_dragged_out_stays_out() {
-        let i = Items::new();
-        let (png, steam) = (&i.png.id, &i.steam.id);
-        let l = collect_smart(&setup(&i), &i.all(), NOW, None, None).unwrap();
-        let l = move_to_cell(&l, &grids(), std::slice::from_ref(png), png, &cell(9, 3), None, NOW);
-        assert_eq!(l.folders["v:img"].exclude, Some(vec![png.clone()]));
-        assert!(collect_smart(&l, &i.all(), NOW, None, None).is_none());
-        assert_eq!(l.placements[png], cell(9, 3));
-        let l = move_to_desktop(&l, &grids(), std::slice::from_ref(steam), None, NOW);
-        assert!(collect_smart(&l, &i.all(), NOW, None, None).is_none());
-        assert!(l.placements.contains_key(steam));
-    }
-
-    #[test]
     fn new_or_changed_rules_are_detected_for_collection() {
         let before = setup(&Items::new());
         let mut after = before.clone();
@@ -774,79 +673,16 @@ mod tests {
         assert_eq!(big.usage[&a], Usage { n: 1, last });
     }
 
-    #[test]
-    fn ranks_by_count_fading_with_time_only_existing_items_never_from_locked_groups() {
-        let mut l = empty_layout();
-        l.usage = Map::from([
-            ("a".into(), Usage { n: 10, last: NOW - 120 * DAY_MS }), // much used long ago
-            ("b".into(), Usage { n: 3, last: NOW - DAY_MS }),
-            ("c".into(), Usage { n: 4, last: NOW - 2 * DAY_MS }),
-            ("c:\\gone.txt".into(), Usage { n: 99, last: NOW }),
-        ]);
-        let exists = |id: &str| ["a", "b", "c"].contains(&id);
-        assert_eq!(frequent_items(&l, exists, 10, NOW), ["c", "b", "a"]);
-        assert_eq!(frequent_items(&l, |id| id == "b", 10, NOW), ["b"]);
-        assert_eq!(frequent_items(&l, exists, 1, NOW), ["c"]);
-        let lock = Some(GroupLock { method: LockMethod::Hello, hash: None, salt: None });
-        l.folders.insert("v:secret".into(), VirtualFolder { lock, ..group("v:secret", &["v:inner"]) });
-        l.folders.insert("v:inner".into(), group("v:inner", &["c"]));
-        assert_eq!(frequent_items(&l, exists, 10, NOW), ["b", "a"]);
-    }
-
-    // ---------- temp
-
-    #[test]
-    fn finds_the_items_older_than_the_groups_days() {
-        let f = VirtualFolder {
-            kind: Some(GroupKind::Temp),
-            temp_days: Some(3.0),
-            added: Some(Map::from([("old".into(), NOW - 4 * DAY_MS), ("new".into(), NOW - DAY_MS)])),
-            ..group("v:t", &["old", "new", "unknown"])
-        };
-        assert_eq!(stale_items(&f, NOW), ["old"]);
-        let default_days = VirtualFolder { temp_days: None, ..f.clone() };
-        assert!(stale_items(&default_days, NOW).is_empty());
-        assert_eq!(stale_items(&default_days, NOW + DEFAULT_TEMP_DAYS as i64 * DAY_MS), ["old", "new"]);
-        assert!(stale_items(&VirtualFolder { kind: None, ..default_days }, NOW).is_empty());
-    }
-
     // ---------- tabs
 
-    fn with_tabs() -> Layout {
-        let mut l = empty_layout();
-        let tabs = VirtualFolder { display: Some(GroupDisplay::Tabs), ..group("v:tabs", &["x", "v:a", "y", "v:b"]) };
-        let others = [group("v:a", &["a1"]), group("v:b", &[]), group("v:only", &["v:a"]), group("v:empty", &[])];
-        for f in std::iter::once(tabs).chain(others) {
-            l.folders.insert(f.id.clone(), f);
-        }
-        l
-    }
-
     #[test]
-    fn are_the_loose_children_then_one_per_child_group() {
-        let l = with_tabs();
-        let tab = |id: &str, folder_id: Option<&str>, items: &[&str]| Tab {
-            id: id.into(),
-            folder_id: folder_id.map(str::to_string),
-            items: strings(items),
-        };
-        let want =
-            [tab(GENERAL_TAB, None, &["x", "y"]), tab("v:a", Some("v:a"), &["a1"]), tab("v:b", Some("v:b"), &[])];
-        assert_eq!(tabs_of(&l, "v:tabs"), want);
-        assert_eq!(tabs_of(&l, "v:only").iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["v:a"]);
-        assert_eq!(tabs_of(&l, "v:empty"), [tab(GENERAL_TAB, None, &[])]);
-        assert!(tabs_of(&l, "v:missing").is_empty());
-    }
-
-    #[test]
-    fn remember_the_open_tab_while_it_exists() {
-        let l = with_tabs();
-        assert_eq!(active_tab_of(&l, "v:tabs"), GENERAL_TAB);
-        let opened = set_active_tab(&l, "v:tabs", "v:b").unwrap();
-        assert_eq!(active_tab_of(&opened, "v:tabs"), "v:b");
-        assert_eq!(l.folders["v:tabs"].active_tab, None);
-        assert!(set_active_tab(&opened, "v:tabs", "v:b").is_none());
-        assert_eq!(active_tab_of(&set_active_tab(&l, "v:tabs", "v:gone").unwrap(), "v:tabs"), GENERAL_TAB);
-        assert_eq!(active_tab_of(&l, "v:only"), "v:a");
+    fn an_item_dragged_out_stays_out() {
+        let i = Items::new();
+        let png = &i.png.id;
+        let l = collect_smart(&setup(&i), &i.all(), NOW, None, None).unwrap();
+        let l = move_to_cell(&l, &grids(), std::slice::from_ref(png), png, &cell(9, 3), None, NOW);
+        assert_eq!(l.folders["v:img"].exclude, Some(vec![png.clone()]));
+        assert!(collect_smart(&l, &i.all(), NOW, None, None).is_none());
+        assert_eq!(l.placements[png], cell(9, 3));
     }
 }

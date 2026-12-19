@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DesktopItem, Environment, Layout, SmartRule, VirtualFolder } from "../types";
 import { DEFAULT_SETTINGS } from "../settings";
 import { computeGrids } from "./grid";
-import { emptyLayout, moveToCell, moveToDesktop, reconcile, USAGE_MAX } from "./model";
+import { emptyLayout, moveToCell, reconcile, USAGE_MAX } from "./model";
 import {
   activeTabOf,
   collectSmart,
@@ -217,7 +217,7 @@ describe("smart groups", () => {
     expect(l.folders["v:img"].exclude).toEqual([png.id]);
     l = collectSmart(l, all, NOW);
     expect(l.placements[png.id]).toEqual({ m: "M1", p: 0, c: 9, r: 3 });
-    l = moveToDesktop(l, grids, [steam.id]);
+    l = moveToCell(l, grids, [steam.id], steam.id, { m: "M1", p: 0, c: 10, r: 3 });
     expect(collectSmart(l, all, NOW).placements[steam.id]).toBeDefined();
   });
 

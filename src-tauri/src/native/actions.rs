@@ -3,7 +3,7 @@
 use super::desk::{Desk, Do};
 use super::grid::{self, GridInfo};
 use super::input::{self, CellRect, Dir};
-use super::model::{self, FolderSpot, SortInfo, SortKey};
+use super::model::{self, SortInfo, SortKey};
 use super::shortcuts::{match_shortcut, KeyPress, Scope};
 use super::types::*;
 use super::{blocks, DesktopItem};
@@ -75,7 +75,7 @@ impl Desk {
             "paste" => {
                 if self.panel.is_none() {
                     let at = self.cell_under(pointer.0, pointer.1);
-                    self.expect_new_items(at, false);
+                    self.expect_new_items(at);
                     self.todo.push(Do::Paste);
                 }
             }
@@ -366,7 +366,7 @@ impl Desk {
     pub fn new_group(&mut self, cell: Option<Placement>) {
         let at = cell.unwrap_or_else(|| self.free_cell((1, 1)));
         let color = self.settings.folders.default_color.clone();
-        let (l, id) = model::create_folder_at(&self.layout, &self.grids, FolderSpot::Cell(&at), t("New group", "Yeni grup"), color.as_deref(), &[], self.now());
+        let (l, id) = model::create_folder_at(&self.layout, &self.grids, &at, t("New group", "Yeni grup"), color.as_deref(), &[], self.now());
         self.commit(l, None, &[]);
         self.open_folder(&id);
         self.start_rename(&id);

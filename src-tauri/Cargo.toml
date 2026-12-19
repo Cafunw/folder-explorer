@@ -52,7 +52,6 @@ features = [
   "Foundation",
   "Security_Credentials_UI",
   "Win32_System_WinRT",
-  "Win32_Devices_Display",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Graphics_DirectWrite",
@@ -62,7 +61,6 @@ features = [
   "Win32_Graphics_Dwm",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
-  "Win32_System_Com_StructuredStorage",
   "Win32_System_Console",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",
@@ -82,12 +80,9 @@ features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
-  "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ]
 
 [lints.clippy]
-# archive.rs: GetProcAddress results take their fn type from the Lib field they fill
-missing_transmute_annotations = "allow"
 # SetPropW flags store the handle value 1; it is a marker, not a dangling pointer
 manual_dangling_ptr = "allow"

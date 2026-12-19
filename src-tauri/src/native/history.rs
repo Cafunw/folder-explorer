@@ -185,9 +185,9 @@ impl Desk {
         self.history.expected.insert(id, (pl, until));
     }
 
-    /// Whatever brand-new items appear next land near `at`; with `rename`, a single one is renamed.
-    pub fn expect_new_items(&mut self, at: Option<Placement>, rename: bool) {
-        self.history.new_items = Some(NewItems { at, rename, until: self.now() + EXPECT_MS });
+    /// Whatever brand-new items appear next land near `at`.
+    pub fn expect_new_items(&mut self, at: Option<Placement>) {
+        self.history.new_items = Some(NewItems { at, rename: false, until: self.now() + EXPECT_MS });
     }
 
     /// Explorer wanted to rename what its New menu just made (in its hidden view): rename it here.

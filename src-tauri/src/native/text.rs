@@ -185,8 +185,6 @@ impl IDWriteTextRenderer_Impl for Painter_Impl {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align {
-    /// so far only `font_sheet` needs it
-    #[allow(dead_code)]
     Left,
     Center,
 }

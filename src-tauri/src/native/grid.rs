@@ -155,18 +155,6 @@ pub fn primary_grid(grids: &GridMap) -> Option<&GridInfo> {
     grids.values().find(|g| g.primary).or_else(|| grids.values().next())
 }
 
-/// The primary monitor first, the others from left to right (then top to bottom).
-pub fn ordered_grids(grids: &GridMap) -> Vec<&GridInfo> {
-    let mut all: Vec<&GridInfo> = grids.values().collect();
-    all.sort_by(|a, b| {
-        b.primary.cmp(&a.primary).then_with(|| {
-            let by = |x: f64, y: f64| x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal);
-            by(a.left, b.left).then(by(a.top, b.top))
-        })
-    });
-    all
-}
-
 pub fn cell_xy(g: &GridInfo, c: i32, r: i32) -> (f64, f64) {
     (g.origin_x + f64::from(c) * g.cell_w, g.origin_y + f64::from(r) * g.cell_h)
 }
@@ -216,10 +204,6 @@ pub fn cell_key(m: &str, p: i32, c: i32, r: i32) -> String {
 
 pub fn placement_key(pl: &Placement) -> String {
     cell_key(&pl.m, pl.p, pl.c, pl.r)
-}
-
-pub fn in_bounds(g: &GridInfo, c: i32, r: i32) -> bool {
-    c >= 0 && r >= 0 && c < g.cols && r < g.rows
 }
 
 /// Keys of every cell an entry covers: w × h cells from its top-left cell.
@@ -433,13 +417,10 @@ mod tests {
         assert_eq!(grid_at(&grids, -50.0, 900.0).map(|g| g.monitor_id.as_str()), Some("M1"));
         assert!(grid_at(&GridMap::new(), 0.0, 0.0).is_none());
         assert_eq!(primary_grid(&grids).map(|g| g.monitor_id.as_str()), Some("M1"));
-        assert_eq!(ordered_grids(&grids).iter().map(|g| g.monitor_id.as_str()).collect::<Vec<_>>(), ["M1", "M2"]);
-
         let g = &grids["M1"];
         let (x, y) = cell_xy(g, 2, 3);
         assert_eq!(cell_at(g, x + 1.0, y + 1.0), (2, 3));
         assert_eq!(cell_at(g, -10.0, 1e9), (0, g.rows - 1));
         assert_eq!(from_order_index(g, order_index(g, 2, 3)), (2, 3));
-        assert!(in_bounds(g, 0, 0) && !in_bounds(g, g.cols, 0) && !in_bounds(g, 0, -1));
     }
 }

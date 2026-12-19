@@ -704,26 +704,6 @@ export function dissolveFolder(l0: Layout, grids: GridMap, folderId: string, now
   return l;
 }
 
-/** Take items out of folders and put them on the desktop near `near` (or first free cells). */
-export function moveToDesktop(l0: Layout, grids: GridMap, ids: string[], near?: Placement, now = Date.now()): Layout {
-  const l = clone(l0);
-  const from = parentMap(l0);
-  const sizes = new Map(ids.map((id) => [id, l.placements[id] ? spanOf(l.placements[id]) : { w: 1, h: 1 }]));
-  for (const id of ids) detachMut(l, id);
-  const occ = occupancy(l);
-  const pg = primaryGrid(grids);
-  for (const id of ids) {
-    const size = sizes.get(id)!;
-    const pl = near
-      ? nearestFree(occ, grids, withSpan(near, size.w, size.h))
-      : firstFree(occ, grids, pg.monitorId, 0, 0, size);
-    l.placements[id] = pl;
-    mark(occ, pl, id);
-  }
-  noteMembership(l, ids, from, now);
-  return l;
-}
-
 function placeLoose(l: Layout, grids: GridMap, ids: string[]): Layout {
   const occ = occupancy(l);
   const pg = primaryGrid(grids);
@@ -905,15 +885,6 @@ export function createHeadingAt(
   const occ = occupancy(l);
   l.placements[id] = canPlace(occ, grids, want) ? want : nearestFree(occ, grids, want);
   return { layout: l, headingId: id };
-}
-
-export function removeHeading(l0: Layout, id: string): Layout {
-  if (!l0.headings[id] && !l0.placements[id]) return l0;
-  const l = clone(l0);
-  delete l.headings[id];
-  delete l.placements[id];
-  delete l.home[id];
-  return l;
 }
 
 export function setHeading(l0: Layout, id: string, patch: Partial<Omit<Heading, "id">>): Layout {

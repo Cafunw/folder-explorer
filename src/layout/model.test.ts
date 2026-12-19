@@ -23,14 +23,12 @@ import {
   mergeIntoNewFolder,
   moveIntoFolder,
   moveToCell,
-  moveToDesktop,
   nearestFree,
   normalizeLayout,
   normalizeLook,
   occupancy,
   reconcile,
   removeDeep,
-  removeHeading,
   removeIds,
   resizeSpan,
   setFolderLook,
@@ -83,6 +81,9 @@ const B = item("B.lnk");
 const C = item("C.lnk");
 const D = item("D.lnk");
 const items = [A, B, C, D];
+
+/** Out of their groups, onto free cells. */
+const toDesktop = (l: Layout, ids: string[]) => moveToCell(l, grids, ids, ids[0], { m: "M1", p: 0, c: 8, r: 3 });
 
 function allPlacedOnce(l: Layout, ids: string[]) {
   const seen = new Map<string, number>();
@@ -285,9 +286,9 @@ describe("folders", () => {
 
   it("a group goes once its last item leaves", () => {
     const r = mergeIntoNewFolder(base(), A.id, [B.id], "F", null)!;
-    const one = moveToDesktop(r.layout, grids, [B.id]);
+    const one = toDesktop(r.layout, [B.id]);
     expect(dropEmptiedGroups(r.layout, one, grids)).toBe(one); // one item left: stays
-    const none = moveToDesktop(one, grids, [A.id]);
+    const none = toDesktop(one, [A.id]);
     const out = dropEmptiedGroups(one, none, grids);
     expect(out.folders[r.folderId]).toBeUndefined();
     expect(out.placements[r.folderId]).toBeUndefined();
@@ -298,14 +299,14 @@ describe("folders", () => {
     const made = createFolderAt(base(), grids, { placement: { m: "M1", p: 0, c: 5, r: 5 } }, "Yeni grup", null);
     expect(dropEmptiedGroups(base(), made.layout, grids)).toBe(made.layout); // created empty: stays
     const filled = moveIntoFolder(made.layout, [A.id], made.folderId);
-    const emptied = moveToDesktop(filled, grids, [A.id]);
+    const emptied = toDesktop(filled, [A.id]);
     expect(dropEmptiedGroups(filled, emptied, grids).folders[made.folderId]).toBeUndefined();
   });
 
   it("keeps an emptied fence", () => {
     const fence = createFenceAt(base(), grids, { m: "M1", p: 0, c: 4, r: 2 }, "Kutu", null);
     const filled = moveIntoFolder(fence.layout, [A.id], fence.folderId);
-    const emptied = moveToDesktop(filled, grids, [A.id]);
+    const emptied = toDesktop(filled, [A.id]);
     expect(dropEmptiedGroups(filled, emptied, grids).folders[fence.folderId]).toBeDefined();
   });
 
@@ -313,8 +314,8 @@ describe("folders", () => {
     let l = base();
     const outer = mergeIntoNewFolder(l, A.id, [B.id], "outer", null)!;
     const inner = mergeIntoNewFolder(outer.layout, B.id, [C.id], "inner", null)!;
-    l = moveToDesktop(inner.layout, grids, [A.id]); // outer: [inner], inner: [B, C]
-    const after = moveToDesktop(l, grids, [B.id, C.id]);
+    l = toDesktop(inner.layout, [A.id]); // outer: [inner], inner: [B, C]
+    const after = toDesktop(l, [B.id, C.id]);
     const out = dropEmptiedGroups(l, after, grids);
     expect(out.folders[inner.folderId]).toBeUndefined();
     expect(out.folders[outer.folderId]).toBeUndefined();
@@ -333,7 +334,7 @@ describe("folders", () => {
   it("taking items out of a folder puts them back on the desktop", () => {
     let l = base();
     const r = mergeIntoNewFolder(l, A.id, [B.id], "F", null)!;
-    l = moveToDesktop(r.layout, grids, [B.id], r.layout.placements[r.folderId]);
+    l = toDesktop(r.layout, [B.id]);
     expect(l.folders[r.folderId].children).toEqual([A.id]);
     allPlacedOnce(l, [...items.map((i) => i.id), r.folderId]);
   });
@@ -879,11 +880,9 @@ describe("headings", () => {
     expect(setHeadingText(l, "h:nope", "x")).toBe(l);
     l = moveToCell(l, grids, [r.headingId], r.headingId, at(4, 2));
     expect(l.placements[r.headingId]).toEqual(at(4, 2, 3));
-    const gone = removeHeading(l, r.headingId);
+    const gone = removeIds(l, [r.headingId]);
     expect(gone.headings[r.headingId]).toBeUndefined();
     expect(gone.placements[r.headingId]).toBeUndefined();
-    const deleted = removeIds(l, [r.headingId]);
-    expect(deleted.headings[r.headingId]).toBeUndefined();
   });
 
   it("can't go into groups", () => {
@@ -986,7 +985,7 @@ describe("membership bookkeeping", () => {
   it("taking an item out of a smart group excludes it; putting it back clears that", () => {
     const out = moveToCell(setup(), grids, [A.id], A.id, at(8, 0));
     expect(out.folders["v:s"].exclude).toEqual([A.id]);
-    const desk = moveToDesktop(out, grids, [B.id]);
+    const desk = toDesktop(out, [B.id]);
     expect(desk.folders["v:s"].exclude).toEqual([A.id, B.id]);
     const back = moveIntoFolder(desk, [A.id], "v:s");
     expect(back.folders["v:s"].exclude).toEqual([B.id]);

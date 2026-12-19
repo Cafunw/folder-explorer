@@ -131,27 +131,6 @@ pub const ZOOM_MAX: f64 = 3.0;
 /// One wheel notch (100 px) zooms by this factor.
 pub const ZOOM_STEP: f64 = 1.1;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum WheelUnit {
-    Pixels,
-    /// ≈ 33 px a line
-    Lines,
-    /// 8 notches
-    Pages,
-}
-
-/// A wheel event's vertical delta in pixels, down = positive. WM_MOUSEWHEEL counts the other way: a
-/// notch up is +120 there and -100 px here.
-pub fn wheel_pixels(delta: f64, unit: WheelUnit) -> f64 {
-    let px = match unit {
-        WheelUnit::Pixels => delta,
-        WheelUnit::Lines => delta * 33.0,
-        WheelUnit::Pages => delta * 800.0,
-    };
-    // a burst of accelerated notches in one event: at most three at a time
-    px.clamp(-300.0, 300.0)
-}
-
 /// Icon scale after `px` of wheel (up = negative = bigger), clamped; not rounded, so small steps add up.
 pub fn zoom_by(scale: f64, px: f64) -> f64 {
     (scale * ZOOM_STEP.powf(-px / 100.0)).clamp(ZOOM_MIN, ZOOM_MAX)
@@ -413,14 +392,6 @@ mod tests {
     fn clamps_to_half_and_three() {
         assert_eq!(zoom_by(2.9, -1000.0), 3.0);
         assert_eq!(zoom_by(0.55, 1000.0), 0.5);
-    }
-
-    #[test]
-    fn converts_wheel_modes_and_caps_bursts() {
-        assert_eq!(wheel_pixels(3.0, WheelUnit::Lines), 99.0);
-        assert_eq!(wheel_pixels(-100.0, WheelUnit::Pixels), -100.0);
-        assert_eq!(wheel_pixels(1.0, WheelUnit::Pages), 300.0);
-        assert_eq!(wheel_pixels(-900.0, WheelUnit::Pixels), -300.0);
     }
 
     #[test]

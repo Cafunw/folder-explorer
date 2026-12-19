@@ -238,41 +238,6 @@ pub fn match_shortcut(e: &KeyPress, scope: Scope, user: &ShortcutMap, selected: 
     find(&combo.replacen("Shift+", "", 1), true).map(|d| Hit { id: d.id, shift: true })
 }
 
-/// How keys are written for people, in the UI language.
-#[derive(Clone, Copy, Debug)]
-pub struct KeyTexts<'a> {
-    pub ctrl: &'a str,
-    pub alt: &'a str,
-    pub shift: &'a str,
-    pub space: &'a str,
-    pub menu_key: &'a str,
-}
-
-/// A combo as people read it.
-pub fn format_combo(combo: &str, t: &KeyTexts) -> String {
-    let (mods, key) = split(combo);
-    let shown = match key {
-        "Space" => t.space,
-        "ContextMenu" => t.menu_key,
-        "ArrowUp" => "↑",
-        "ArrowDown" => "↓",
-        "ArrowLeft" => "←",
-        "ArrowRight" => "→",
-        "Escape" => "Esc",
-        _ => key,
-    };
-    let held = [(mods.ctrl, t.ctrl), (mods.alt, t.alt), (mods.shift, t.shift)];
-    let mut parts: Vec<&str> = held.into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
-    parts.push(shown);
-    parts.join("+")
-}
-
-/// "\tF2" after a native menu entry's text: the shortcut's first key, nothing when it is off. `t`
-/// carries Windows' own modifier names.
-pub fn menu_hint(id: &str, user: &ShortcutMap, t: &KeyTexts) -> String {
-    keys_of(id, user).first().map_or_else(String::new, |k| format!("\t{}", format_combo(k, t)))
-}
-
 // ---------------------------------------------------------------- Win32 keys
 
 /// A Win32 virtual key as browsers name it, None for a key without a name (a dead key too).
@@ -368,8 +333,6 @@ mod tests {
     use super::super::settings::{default_settings, normalize_settings};
     use super::*;
     use serde_json::json;
-
-    const PLAIN: KeyTexts = KeyTexts { ctrl: "Ctrl", alt: "Alt", shift: "Shift", space: "Space", menu_key: "Menu key" };
 
     /// "ctrl+shift p" → a press of "p" with Ctrl and Shift; the code of a letter follows the key.
     fn ev(mods: &str, key: &str) -> KeyPress {
@@ -533,21 +496,6 @@ mod tests {
         assert!(normalize_settings(&json!({})).shortcuts.is_empty());
         let s = normalize_settings(&json!({ "shortcuts": { "undo": ["Ctrl+U"] } }));
         assert_eq!(s.shortcuts, user(json!({ "undo": ["Ctrl+U"] })));
-    }
-
-    #[test]
-    fn shows_arrows_esc_and_space_the_readable_way() {
-        assert_eq!(format_combo("Shift+ArrowUp", &PLAIN), "Shift+↑");
-        assert_eq!(format_combo("Escape", &PLAIN), "Esc");
-        assert_eq!(format_combo("Ctrl+Shift+P", &PLAIN), "Ctrl+Shift+P");
-    }
-
-    #[test]
-    fn puts_the_shortcut_after_a_native_menu_entry() {
-        assert_eq!(menu_hint("rename", &ShortcutMap::new(), &PLAIN), "\tF2");
-        assert_eq!(menu_hint("rename", &user(json!({ "rename": [] })), &PLAIN), "");
-        let turkish = KeyTexts { ctrl: "Kontrol", ..PLAIN };
-        assert_eq!(menu_hint("customize", &ShortcutMap::new(), &turkish), "\tKontrol+E");
     }
 
     #[test]

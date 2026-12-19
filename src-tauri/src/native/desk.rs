@@ -637,7 +637,7 @@ impl Desk {
             self.select(Vec::new());
             if self.panel.is_none() {
                 let at = self.cell_under(x, y);
-                self.expect_new_items(at, false);
+                self.expect_new_items(at);
                 self.todo.push(Do::DesktopMenu(x, y));
             }
             return;

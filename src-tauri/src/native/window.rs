@@ -369,7 +369,7 @@ fn run(d: Do) {
             _ if paths.len() == 1 => shell::show_properties(paths[0].clone()),
             _ => ctxmenu::invoke_verb(paths, vec!["properties".into()]).map(|_| ()),
         }),
-        Do::Paste => try_background(|| shell::paste(false)),
+        Do::Paste => try_background(shell::paste),
         Do::Dialog { kind, id } => {
             save_now(); // the page reads the layout from the disk
             let what = match kind {

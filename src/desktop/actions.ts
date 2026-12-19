@@ -348,37 +348,10 @@ function sortInfo(id: string) {
   return { name: displayName(id), ext: it?.ext ?? "", modified: it?.modified ?? 0, size: it?.size ?? 0, group };
 }
 
-async function verb(paths: string[], verbs: string[]) {
-  if (!(await api.shellVerb(paths, verbs))) toast(t.notAvailableHere);
-}
-
-/** Shared desktop actions used by keyboard shortcuts, search and native menu callbacks. */
-export async function runMenuAction(p: MenuPick): Promise<void> {
-  const { id, ids, paths, cell } = p;
+/** Desktop actions shared by the keyboard shortcuts, the tray, the search window and Windows' own menus. */
+export async function runMenuAction({ id, ids = [], paths = [], cell = null }: MenuPick): Promise<void> {
   const s = get().settings;
-  const one = paths.length === 1 ? paths[0] : null;
-  const item = ids.length === 1 ? get().itemMap.get(ids[0]) : undefined;
   try {
-    if (id.startsWith("openwith:")) {
-      const n = id.slice("openwith:".length);
-      await api.openWith(paths, n === "other" ? null : Number(n));
-      return;
-    }
-    if (id.startsWith("new:")) {
-      expectNewItem(cell, true);
-      await api.newItem(Number(id.slice("new:".length)));
-      return;
-    }
-    if (id.startsWith("compress:")) {
-      expectNewItem(get().layout.placements[ids[0]] ?? null, true);
-      try {
-        await api.compress(paths, id.slice("compress:".length));
-      } catch (e) {
-        console.warn("compress", e);
-        toast(t.compressFailed);
-      }
-      return;
-    }
     if (id.startsWith("view:")) {
       const k = ICON_SCALES[id.slice("view:".length) as keyof typeof ICON_SCALES];
       if (k) saveSettings({ ...s, grid: { ...s.grid, iconScale: k } });
@@ -388,10 +361,6 @@ export async function runMenuAction(p: MenuPick): Promise<void> {
       const { grids, layout } = get();
       const m = cell?.m ?? primaryGrid(grids).monitorId;
       commit(sortMonitor(layout, grids, m, id.slice("sort:".length) as SortKey, sortInfo));
-      return;
-    }
-    if (id.startsWith("heading:")) {
-      if (ids[0]) headingAction(id.slice("heading:".length), ids[0]);
       return;
     }
     switch (id) {
@@ -407,64 +376,26 @@ export async function runMenuAction(p: MenuPick): Promise<void> {
       case "newdivider":
         newHeading(cell, "divider");
         break;
-      case "open":
-        ids.forEach(openId);
-        break;
       case "cut":
       case "copy":
         await api.clipboardFiles(paths, id === "cut");
         break;
       case "paste":
-      case "pasteshortcut":
         expectNewItem(cell);
-        await api.pasteFiles(id === "pasteshortcut");
-        break;
-      case "rename":
-        startRename(ids[0]);
+        await api.pasteFiles();
         break;
       case "renameNew":
         renameNewItem();
-        break;
-      case "delete":
-        deleteIds(ids);
-        break;
-      case "share":
-        await verb(paths, ["Windows.ModernShare"]);
-        break;
-      case "favorite":
-        await verb(paths, ["pintohomefile"]);
-        break;
-      case "pinhome":
-        await verb(paths, ["pintohome"]);
-        break;
-      case "pinstart":
-        await verb(paths, ["PinToStartScreen"]);
-        break;
-      case "emptybin":
-        await verb(paths, ["empty"]);
-        break;
-      case "opencontaining":
-        await verb(paths, ["opencontaining"]);
-        break;
-      case "runas":
-        if (one && item?.kind === "file") await api.runAsAdmin(one);
-        else await verb(paths, ["runas"]);
-        break;
-      case "newtab":
-        if (one) await api.openVerb(one, ["opennewtab", "opennewwindow"]);
-        break;
-      case "newwindow":
-        if (one) await api.openVerb(one, ["opennewwindow"]);
         break;
       case "copypath":
         await api.copyText(paths.map((x) => `"${x}"`).join("\r\n"));
         break;
       case "properties":
-        if (one && item && item.kind !== "system") await api.showProperties(one);
-        else await verb(paths, ["properties"]);
+        if (ids.length === 1 && get().itemMap.get(ids[0])?.kind !== "system") await api.showProperties(paths[0]);
+        else if (!(await api.shellVerb(paths, ["properties"]))) toast(t.notAvailableHere);
         break;
       case "terminal":
-        await api.openTerminal(one ?? get().env?.desktopDir ?? "");
+        await api.openTerminal(get().env?.desktopDir ?? "");
         break;
       case "autoarrange":
         saveSettings({ ...s, grid: { ...s.grid, autoArrange: !s.grid.autoArrange } });
@@ -475,9 +406,6 @@ export async function runMenuAction(p: MenuPick): Promise<void> {
       case "refresh":
         set({ iconBust: get().iconBust + 1 });
         await refreshItems();
-        break;
-      case "newgroup":
-        newEmptyFolder(cell);
         break;
       case "newsmart":
         newKindFolder(cell, "smart");
@@ -507,11 +435,11 @@ export function runOnSelection(id: string) {
   const files = id === "cut" || id === "copy" || id === "copypath";
   const ids = [...selection].filter((i) => !isFolderId(i) && itemMap.has(i) && !(files && itemMap.get(i)!.kind === "system"));
   if (!ids.length) return;
-  void runMenuAction({ id, target: "items", ids, paths: ids.map((i) => itemMap.get(i)!.path), at: [0, 0], cell: null, canPaste: false });
+  void runMenuAction({ id, ids, paths: ids.map((i) => itemMap.get(i)!.path) });
 }
 
 export function pasteAt(x: number, y: number) {
-  void runMenuAction({ id: "paste", target: "desktop", ids: [], paths: [], at: [0, 0], cell: cellAtWindowPoint(x, y), canPaste: true });
+  void runMenuAction({ id: "paste", cell: cellAtWindowPoint(x, y) });
 }
 
 // ---------------------------------------------------------------- misc actions

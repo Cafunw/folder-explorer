@@ -297,7 +297,7 @@ impl Desk {
         let k = self.look.k;
         let (px, line, room) = if ios { (26.0, 35.0, card.w + 100.0) } else { (15.0, 20.0, card.w - 36.0) };
         let font = Font::new("Segoe UI Variable Text", px * k, 600, line * k).spaced(if ios { -0.01 * px * k } else { 0.0 });
-        let m = text::render(name, &font, room * k, 1, Align::Center);
+        let m = text::render(name, &font, room * k, 1, if ios { Align::Center } else { Align::Left });
         let left = if ios { (card.x + card.w / 2.0) * k - m.w as f64 / 2.0 } else { (card.x + 18.0) * k - text::SIDE };
         let x = (left - ox).round() as i32;
         let y = ((card.y + if ios { -66.0 } else { 14.0 }) * k - oy).round() as i32;
