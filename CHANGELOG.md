@@ -4,6 +4,8 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Changed
 
 - *Start with Windows* brings the desktop up as soon as you sign in, together with Windows' own, instead of up to a minute later. It is now a Task Scheduler task for your account (no administrator rights, nothing in the registry) instead of a shortcut in the Startup folder; an existing shortcut is replaced by itself. If you had turned Folder Explorer off in Windows' list of startup apps, it stays off.
@@ -135,7 +137,8 @@ The first tracked version. Every earlier build said "0.1.0" whatever it containe
 - No console window flashes from *New ▸* or at start.
 - Slow network shortcuts don't hold up the wallpaper and previews; desktop refreshes that change nothing aren't redrawn or saved; hidden windows use less memory.
 
-[Unreleased]: https://github.com/Cafunw/folder-explorer/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/Cafunw/folder-explorer/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Cafunw/folder-explorer/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/Cafunw/folder-explorer/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/Cafunw/folder-explorer/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/Cafunw/folder-explorer/compare/v0.3.6...v0.3.7
