@@ -17,9 +17,9 @@ use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateWaitableTimerExW, GetCurrentProcessId, OpenProcess, SetEvent, SetWaitableTimer,
-    WaitForMultipleObjects, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, PROCESS_SYNCHRONIZE,
-    TIMER_ALL_ACCESS,
+    CreateEventW, CreateWaitableTimerExW, GetCurrentProcessId, GetExitCodeProcess, OpenProcess, SetEvent, SetWaitableTimer,
+    WaitForMultipleObjects, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, TIMER_ALL_ACCESS,
 };
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
@@ -335,10 +335,9 @@ pub fn restart_after_explorer() {
     let Ok(exe) = std::env::current_exe() else { return };
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-    let mut args = vec!["--delayed-start", "4", "--autostart"];
-    if crate::native::enabled() {
-        args.push("--native");
-    }
+    let mut args: Vec<String> = ["--delayed-start", "4", "--autostart"].map(String::from).into();
+    // which desktop was asked for by hand stays
+    args.extend(std::env::args().filter(|a| a == "--native" || a == "--web"));
     let _ = std::process::Command::new(exe)
         .args(args)
         .creation_flags(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB)
@@ -352,6 +351,27 @@ pub fn restart_and_exit(app: &AppHandle) {
     // the desktop window's Destroyed event must not start a second copy
     mark_quitting(true);
     app.exit(0);
+}
+
+/// Leave, and start a fresh copy as soon as this process has ended.
+pub fn start_again(app: &AppHandle, args: &[String]) {
+    mark_quitting(true);
+    let pid = std::process::id().to_string();
+    let mut all = vec!["--after", &pid, "--autostart"];
+    all.extend(args.iter().map(String::as_str));
+    spawn_self(&all);
+    restore_icons();
+    app.exit(0);
+}
+
+/// `--after <pid>`: wait until that process has ended.
+pub fn wait_for_exit(pid: u32) {
+    unsafe {
+        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(h, 15_000);
+            let _ = CloseHandle(h);
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -456,27 +476,43 @@ pub fn restore_icons() {
     set_windows_icons_visible(true);
 }
 
-pub fn run_watchdog(pid: u32) {
+/// Waits for the main process to end. `native`: when that one crashed, the WebView2 desktop takes over.
+pub fn run_watchdog(pid: u32, native: bool) {
+    let mut code = 0u32;
     unsafe {
-        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
             WaitForSingleObject(h, INFINITE);
+            let _ = GetExitCodeProcess(h, &mut code);
             let _ = CloseHandle(h);
         }
     }
     std::thread::sleep(Duration::from_millis(300));
     set_windows_icons_visible(true);
+    if native && crate::native::pick::is_crash(code) {
+        crate::native::pick::count_crash();
+        spawn_self(&["--web", "--autostart"]);
+    }
 }
 
 /// The watchdog has to outlive "kill the process tree" (Task Manager's End process tree, a dev tool
 /// stopping `tauri dev`), which walks parent → child. So it is not our child: a launcher starts it
 /// and exits at once, leaving the watchdog outside our tree.
 fn spawn_watchdog() {
-    spawn_self(&["--watchdog-launch", &std::process::id().to_string()]);
+    let pid = std::process::id().to_string();
+    let mut args = vec!["--watchdog-launch", &pid];
+    if crate::native::enabled() {
+        args.push("--native");
+    }
+    spawn_self(&args);
 }
 
-/// `--watchdog-launch <pid>`: start the real watchdog and return immediately.
-pub fn launch_watchdog(pid: &str) {
-    spawn_self(&["--watchdog", pid]);
+/// `--watchdog-launch <pid> [--native]`: start the real watchdog and return immediately.
+pub fn launch_watchdog(pid: &str, native: bool) {
+    let mut args = vec!["--watchdog", pid];
+    if native {
+        args.push("--native");
+    }
+    spawn_self(&args);
 }
 
 fn spawn_self(args: &[&str]) {

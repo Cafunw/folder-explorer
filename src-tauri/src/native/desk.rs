@@ -45,6 +45,8 @@ pub enum Do {
     /// read the desktop's files again
     Refresh,
     Toast(String),
+    /// a message that waits on the desktop to be clicked: a new version
+    Notice(String),
     Sound(Sound),
     /// a locked group was clicked
     Unlock(String),
@@ -86,6 +88,8 @@ pub enum Do {
     /// cut, copy, copyPath, properties
     Files { what: &'static str, paths: Vec<String> },
     Paste,
+    /// a menu action that isn't about the layout, or one only the WebView2 desktop can do
+    Elsewhere { id: String, cell: Option<Placement> },
     /// a window that is still a web page
     Dialog { kind: &'static str, id: String },
 }

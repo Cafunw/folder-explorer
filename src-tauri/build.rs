@@ -56,7 +56,7 @@ const COMMANDS: &[&str] = &[
     "open_settings_window",
     "show_search",
     "take_search_initial",
-    "take_launch_new_group",
+    "take_launch_action",
     "hide_search",
     "reveal_search",
     "raise_desktop",
@@ -65,6 +65,7 @@ const COMMANDS: &[&str] = &[
     "begin_native_drop",
     "set_drop_dest",
     "set_backdrop_blur",
+    "low_ram_status",
     "check_update",
     "install_update",
 ];

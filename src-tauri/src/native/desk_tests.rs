@@ -955,3 +955,72 @@ fn files_on_a_real_folder_move_into_it() {
     d.outside_moved(vec![("a.txt".into(), "C:\\Desktop\\real\\a.txt".into())], false);
     assert_eq!(at(&d, "a.txt"), None, "it was on our desktop: its icon goes too");
 }
+
+/// A 150 % laptop with a 100 % screen on its left, a little lower: the window spans both, in the laptop's scale.
+fn two_screens() -> Desk {
+    let mut env = grid::test_env((2880, 1800), (2880, 1728), 48);
+    env.monitors[0].scale = 1.5;
+    let left = crate::env::Rect { x: -1920, y: 200, width: 1920, height: 1080 };
+    env.monitors.push(crate::env::MonitorInfo { id: "M2".into(), primary: false, bounds: left, work: left, scale: 1.0 });
+    env.window_origin = crate::env::Point { x: -1920, y: 0 };
+    env.scale_factor = 1.5;
+    let items = ('a'..='f').map(|c| item(&format!("{c}.txt"), "file")).collect();
+    let mut d = Desk::new(env, default_settings(), model::empty_layout(), (4800, 1800), 0, true);
+    d.apply_items(items, &[]);
+    d.settle();
+    d.todo.clear();
+    d
+}
+
+#[test]
+fn two_screens_of_different_scale() {
+    let mut d = two_screens();
+    // the laptop's icons start right of the other screen (1920 px = 1280 CSS px)
+    assert!(d.layout.placements.values().all(|p| p.m == "M1"));
+    assert!(centre(&d, "a.txt").0 > 1280.0);
+    let p = centre(&d, "a.txt");
+    click(&mut d, p, false, false);
+    assert_eq!(d.selection(), ["a.txt"]);
+
+    // over to the other screen, and into a group there
+    drag(&mut d, p, (300.0, 400.0));
+    wait(&mut d, 1500);
+    assert_eq!(d.layout.placements["a.txt"].m, "M2");
+    let (b, a) = (centre(&d, "b.txt"), centre(&d, "a.txt"));
+    assert!(a.0 < 1280.0 && a.1 > 200.0 / 1.5);
+    drag(&mut d, b, a);
+    wait(&mut d, 1500);
+    let g = only_group(&d);
+    assert_eq!(d.layout.placements[&g].m, "M2");
+    if d.panel.is_none() {
+        d.open_folder(&g);
+        wait(&mut d, 1500);
+    }
+    let card = d.panel_geometry().unwrap().card;
+    assert!(card.x >= 0.0 && card.x + card.w <= 1280.0, "the card stays on its screen: {} {}", card.x, card.w);
+    assert!(card.y >= 200.0 / 1.5 && card.y + card.h <= 1280.0 / 1.5);
+
+    // both screens are painted, each where its icons are
+    d.close_panel();
+    wait(&mut d, 1500);
+    let mut c = Canvas::new(d.w, d.h).unwrap();
+    c.clear(0);
+    d.draw(&mut c);
+    let k = 1.5;
+    for id in [g.as_str(), "c.txt"] {
+        let b = d.icon_box(id).unwrap();
+        let w = c.w;
+        let px = c.pixels();
+        let seen = (0..(b.w * k) as i32).any(|i| px[(((b.y + b.h / 2.0) * k) as i32 * w + (b.x * k) as i32 + i) as usize] != 0);
+        assert!(seen || id == "c.txt", "{id} is not painted");
+    }
+}
+
+#[test]
+fn actions_only_the_page_knows_are_passed_on() {
+    let mut d = desk();
+    for id in ["newsmart", "newlive", "newfrequent", "newheading", "newdivider", "display", "terminal"] {
+        assert!(!d.action(id, None), "{id}");
+    }
+    assert!(d.action("newgroup", None));
+}

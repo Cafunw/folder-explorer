@@ -27,7 +27,7 @@ import { parseBuild, versionText } from "../version";
 import { ACCENTS, applyTheme, DEFAULT_SETTINGS, FOLDER_COLORS, normalizeSettings, spring } from "../settings";
 import { comboOf, formatCombo, keysOf, SHORTCUTS, shortcutConflicts, type ShortcutId, type ShortcutScope } from "../shortcuts";
 import { applyPreset, choosePreset, customLookSettings, readThemeFile, applyThemePatch, THEME_PRESETS, themeFile, visualSettings } from "../themes";
-import type { BackupInfo, IconShape, MonitorInfo, PersistedState, Settings, WallpaperSpec } from "../types";
+import type { BackupInfo, IconShape, LowRamStatus, MonitorInfo, PersistedState, Settings, WallpaperSpec } from "../types";
 import { AutoColor, Colors, pct, px, Row, Seg, Slider, times, Toggle } from "./controls";
 import { IconSample, MockFolder, PageIndicator, plateRadius, ThemeThumb, WallpaperThumb } from "./previews";
 import { formatBytes } from "../desktop/bytes";
@@ -68,9 +68,17 @@ const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "about", label: t.secAbout, icon: Info },
 ];
 
+const SECTION_KEY = "fe-settings-section";
+
+/** Where the user was when the app started again to change desktops (windows_mgr.rs), else the first one. */
+function firstSection(): Section {
+  const last = (window as unknown as { __FE_AGAIN__?: boolean }).__FE_AGAIN__ ? localStorage.getItem(SECTION_KEY) : null;
+  return SECTIONS.find((x) => x.id === last)?.id ?? "appearance";
+}
+
 export function SettingsView() {
   const [s, setS] = useState<Settings>(DEFAULT_SETTINGS);
-  const [section, setSection] = useState<Section>("appearance");
+  const [section, setSection] = useState(firstSection);
   const saveTimer = useRef<number | undefined>(undefined);
   const latest = useRef(s);
   const mainRef = useRef<HTMLElement>(null);
@@ -129,6 +137,7 @@ export function SettingsView() {
             data-active={section === id}
             onClick={() => {
               setSection(id);
+              localStorage.setItem(SECTION_KEY, id);
               mainRef.current?.scrollTo(0, 0);
             }}
           >
@@ -1169,8 +1178,21 @@ function SearchSec({ s, update }: SecProps) {
 
 function PerformanceSec({ s, update }: SecProps) {
   const set = groupSetter(update, "performance");
+  const { lowRam } = s.performance;
+  const [status, setStatus] = useState<LowRamStatus>("on");
+  useEffect(() => {
+    // asked again once the changed setting is saved
+    const ask = () => api.lowRamStatus().then(setStatus).catch(() => {});
+    ask();
+    const later = window.setTimeout(ask, 500);
+    return () => window.clearTimeout(later);
+  }, [lowRam]);
+  const why = lowRam && status !== "on" && status !== "off" ? ` ${t.lowRamWhy[status]}` : "";
   return (
     <div className="card">
+      <Row title={t.lowRam} desc={t.lowRamDesc + why}>
+        <Toggle on={lowRam} onChange={(v) => set({ lowRam: v })} />
+      </Row>
       <Row title={t.gameModeSetting} desc={t.gameModeSettingDesc}>
         <Toggle on={s.performance.gameMode} onChange={(v) => set({ gameMode: v })} />
       </Row>

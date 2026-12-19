@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageIndicator: { style: "dots", position: "bottom" },
   selection: { color: null, style: "fill", marqueeRadius: 4 },
   search: { calculator: true, recentFiles: true, files: true, settingsPages: true, web: true },
-  performance: { gameMode: true, batteryMode: "auto" },
+  performance: { lowRam: true, gameMode: true, batteryMode: "auto" },
   grid: {
     autoSize: true,
     iconSize: 48,
@@ -228,6 +228,7 @@ export function normalizeSettings(raw: unknown): Settings {
       web: bool(sr.web, d.search.web),
     },
     performance: {
+      lowRam: bool(pf.lowRam, d.performance.lowRam),
       gameMode: bool(pf.gameMode, d.performance.gameMode),
       batteryMode: oneOf(pf.batteryMode, ["auto", "always", "off"] as const, d.performance.batteryMode),
     },

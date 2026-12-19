@@ -9,7 +9,7 @@ use crate::items::{self, DesktopItem};
 use crate::shell::{self, StartApp};
 use crate::store::{self, BackupInfo, PersistedState};
 use crate::wallpaper::{self, WallpaperInfo};
-use crate::{ctxmenu, desktop_window, util, windows_mgr};
+use crate::{ctxmenu, desktop_window, native, util, windows_mgr};
 
 type R<T> = Result<T, String>;
 
@@ -294,8 +294,10 @@ pub(crate) fn broadcast_settings(app: &AppHandle, settings: &Value) {
 #[tauri::command]
 pub async fn save_settings(app: AppHandle, settings: Value) -> R<()> {
     let s2 = settings.clone();
+    let before = store::settings();
     blocking(move || store::save_settings(s2)).await?;
     broadcast_settings(&app, &settings);
+    native::pick::saved(&before);
     Ok(())
 }
 
@@ -306,10 +308,12 @@ pub async fn list_backups() -> R<Vec<BackupInfo>> {
 
 #[tauri::command]
 pub async fn restore_backup(app: AppHandle, name: String) -> R<PersistedState> {
+    let before = store::settings();
     let st = blocking(move || store::restore_backup(&name)).await?;
     if !st.settings.is_null() {
         broadcast_settings(&app, &st.settings);
     }
+    native::pick::saved(&before);
     Ok(st)
 }
 
@@ -320,10 +324,12 @@ pub async fn export_state(path: String) -> R<()> {
 
 #[tauri::command]
 pub async fn import_state(app: AppHandle, path: String) -> R<PersistedState> {
+    let before = store::settings();
     let st = blocking(move || store::import_state(&path)).await?;
     if !st.settings.is_null() {
         broadcast_settings(&app, &st.settings);
     }
+    native::pick::saved(&before);
     Ok(st)
 }
 
@@ -362,10 +368,16 @@ pub async fn take_search_initial() -> R<String> {
     Ok(windows_mgr::take_search_initial())
 }
 
-/// Started by Windows' Yeni ▸ Folder Explorer grubu: the desktop makes the group once it is ready.
+/// The menu action this process was started for ({id, cell}): the desktop does it once it is ready.
 #[tauri::command]
-pub async fn take_launch_new_group() -> R<bool> {
-    Ok(windows_mgr::take_launch_new_group())
+pub async fn take_launch_action() -> R<Option<Value>> {
+    Ok(windows_mgr::take_launch_action())
+}
+
+/// Settings ▸ Performance ▸ Low memory mode: on, off, restart, or what is in the way (native/pick.rs).
+#[tauri::command]
+pub async fn low_ram_status() -> R<&'static str> {
+    Ok(native::pick::status())
 }
 
 #[tauri::command]

@@ -69,8 +69,8 @@ export function DesktopView() {
       newEmptyFolder(null);
     };
     initDesktop()
-      .then(() => !disposed && api.takeLaunchNewGroup())
-      .then((pending) => pending && newGroup())
+      .then(() => (disposed ? null : api.takeLaunchAction()))
+      .then((p) => p && (p.id === "newgroup" ? newGroup() : runMenuAction({ ...p, cell: p.cell ?? null })))
       .catch((e) => console.error("init", e));
     if (import.meta.env.DEV) startDiag();
     keep(on<Quiet>("quiet-changed", applyQuiet));

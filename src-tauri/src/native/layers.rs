@@ -28,6 +28,8 @@ use crate::{desktop_window, env};
 pub const CLASS: PCWSTR = w!("FolderExplorerLayer");
 const UI_FONT: &str = "Segoe UI Variable Text";
 const TOAST_MS: u32 = 6000;
+/// a notice lies on the desktop, under the apps: it waits to be seen
+const NOTICE_MS: u32 = 10 * 60_000;
 
 type Slot = LocalKey<Cell<HWND>>;
 
@@ -38,6 +40,8 @@ thread_local! {
     static EDIT: RefCell<Option<(HWND, Edit)>> = const { RefCell::new(None) };
     /// the message on the screen: its picture, where it goes, and how far it has come in
     static MESSAGE: RefCell<Option<(Bitmap, POINT, Motion)>> = const { RefCell::new(None) };
+    /// the message is a notice: it can be clicked
+    static NOTICE: Cell<bool> = const { Cell::new(false) };
     /// from the dragged icon's window corner to the pointer (device px)
     static GRIP: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
 }
@@ -46,14 +50,14 @@ fn instance() -> Option<HINSTANCE> {
     unsafe { GetModuleHandleW(None) }.ok().map(Into::into)
 }
 
-/// The window of a slot, made when it isn't there.
-fn layer(slot: &'static Slot, ex: WINDOW_EX_STYLE) -> HWND {
+/// The window of a slot, made when it isn't there. With an owner it stays right above that window.
+fn layer(slot: &'static Slot, ex: WINDOW_EX_STYLE, owner: Option<HWND>) -> HWND {
     let h = slot.get();
     if !h.is_invalid() {
         return h;
     }
     let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | ex;
-    let h = unsafe { CreateWindowExW(ex, CLASS, w!("Folder Explorer"), WS_POPUP, 0, 0, 1, 1, None, None, instance(), None) }.unwrap_or_default();
+    let h = unsafe { CreateWindowExW(ex, CLASS, w!("Folder Explorer"), WS_POPUP, 0, 0, 1, 1, owner, None, instance(), None) }.unwrap_or_default();
     slot.set(h);
     h
 }
@@ -196,7 +200,7 @@ pub fn show_panel(todo: Todo) {
     }
     let Some(Some(f)) = peek(|d| d.panel_frame(todo >= Todo::Draw)) else { return destroy(&PANEL) };
     let o = desktop_window::window_origin();
-    let h = layer(&PANEL, WINDOW_EX_STYLE(0));
+    let h = layer(&PANEL, WINDOW_EX_STYLE(0), None);
     present(h, &f.canvas, Some(POINT { x: o.x + f.x, y: o.y + f.y }), None, 255);
     if todo == Todo::Open {
         unsafe {
@@ -213,7 +217,7 @@ pub fn show_ghost() {
     let Some(Some((c, grip))) = peek(Desk::ghost_frame) else { return };
     GRIP.set(grip);
     let fresh = GHOST.get().is_invalid();
-    let h = layer(&GHOST, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
+    let h = layer(&GHOST, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST, None);
     let p = cursor();
     present(h, &c, Some(POINT { x: p.x - grip.0, y: p.y - grip.1 }), None, 255);
     if fresh {
@@ -244,8 +248,21 @@ pub fn cursor() -> POINT {
 
 // ---------------------------------------------------------------- messages
 
-/// A short message at the bottom of the main screen.
-pub fn show_toast(message: &str) {
+/// The message's window: over everything and not there for the mouse, or (a notice) on the desktop.
+fn toast_window() -> HWND {
+    if NOTICE.get() {
+        layer(&TOAST, WS_EX_NOACTIVATE, Some(desktop_window::desktop_hwnd()))
+    } else {
+        layer(&TOAST, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST, None)
+    }
+}
+
+pub fn is_notice(hwnd: HWND) -> bool {
+    NOTICE.get() && !hwnd.is_invalid() && hwnd == TOAST.get()
+}
+
+/// A short message at the bottom of the main screen; a `notice` can be clicked.
+pub fn show_toast(message: &str, notice: bool) {
     let hwnd = desktop_window::desktop_hwnd();
     let k = scale_of(hwnd);
     let Some(m) = env::monitors().into_iter().next() else { return };
@@ -263,11 +280,21 @@ pub fn show_toast(message: &str) {
     c.text(&glyphs, room + pad_x, room + pad_y, fg);
     let at = POINT { x: m.work.x + (m.work.width - c.w) / 2, y: m.work.y + m.work.height - c.h - (6.0 * k) as i32 };
     let (now, curve) = peek(|d| (d.clock(), Curve::from(spring(&d.motion(), 0.35, 0.2)))).unwrap_or((0.0, Curve::Jump));
+    if NOTICE.replace(notice) != notice {
+        destroy(&TOAST);
+    }
     MESSAGE.set(Some((c.picture(), at, Motion::run(0.0, 1.0, curve, now))));
     draw_toast(now);
     unsafe {
-        let _ = ShowWindow(layer(&TOAST, WINDOW_EX_STYLE(0)), SW_SHOWNOACTIVATE);
-        SetTimer(Some(hwnd), TIMER_TOAST, TOAST_MS, None);
+        let h = toast_window();
+        if notice {
+            // right above the desktop: a new window would come in over the apps
+            let above = GetWindow(hwnd, GW_HWNDPREV).unwrap_or(HWND_TOP);
+            let _ = SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        } else {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
+        SetTimer(Some(hwnd), TIMER_TOAST, if notice { NOTICE_MS } else { TOAST_MS }, None);
     }
 }
 
@@ -304,7 +331,7 @@ pub fn draw_toast(now: f64) {
         Some((c, POINT { x: at.x, y: at.y + ((1.0 - v) * rise * k).round() as i32 }))
     });
     match drawn {
-        Some((c, at)) => present(layer(&TOAST, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST), &c, Some(at), None, 255),
+        Some((c, at)) => present(toast_window(), &c, Some(at), None, 255),
         None => {
             MESSAGE.set(None);
             destroy(&TOAST);

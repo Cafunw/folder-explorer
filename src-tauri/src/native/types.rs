@@ -388,6 +388,8 @@ pub struct SearchSettings {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformanceSettings {
+    /// paint the desktop without WebView2 when that is possible (pick.rs)
+    pub low_ram: bool,
     pub game_mode: bool,
     pub battery_mode: BatteryMode,
 }

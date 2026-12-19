@@ -186,6 +186,9 @@ export type WallpaperSpec = {
 
 export type Language = "en" | "tr";
 
+/** Low memory mode now (native/pick.rs): "restart" = from the next start, others = why it isn't used. */
+export type LowRamStatus = "on" | "off" | "restart" | "crashed" | "groups" | "headings" | "pack" | "wallpaper" | "accent";
+
 export type Settings = {
   version: 1;
   language: Language; // UI language (English by default)
@@ -228,6 +231,7 @@ export type Settings = {
   selection: { color: string | null; style: "fill" | "outline" | "glow"; marqueeRadius: number };
   search: { calculator: boolean; recentFiles: boolean; files: boolean; settingsPages: boolean; web: boolean };
   performance: {
+    lowRam: boolean; // paint the desktop without WebView2 when possible (native/pick.rs)
     gameMode: boolean; // fullscreen / borderless fullscreen app in front → quiet
     batteryMode: "auto" | "always" | "off"; // fewer effects on battery
   };

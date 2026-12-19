@@ -1,12 +1,12 @@
-//! The desktop without a browser engine: one layered window painted with GDI. Started with
-//! `--native`; the WebView2 desktop stays the default until this one can do everything it can.
-//! Settings and search stay web pages and only run while they are open.
+//! The desktop without a browser engine: one layered window painted with GDI. `pick` chooses it over the
+//! WebView2 page when it can show everything the user has set up. Settings and search stay web pages and
+//! only run while they are open.
 //!
 //! * `types`, `settings`, `grid`, `model`, `blocks`, `smart`, `shortcuts`, `input`: the rules, ported from `src/`, without any Windows calls
 //! * `paint`, `text`, `scene`, `card`: pixels; `anim`, `fx`, `live`: what moves; `sound`: clicks and chimes
 //! * `edit`: wiggling icons; `sizes`: the line under a label; `outside`: files from other apps
 //! * `assets`: icon pictures; `desk`, `drag`, `panel`, `history`, `actions`: state and what the user does
-//! * `window`, `layers`: the HWNDs; `trim`: memory
+//! * `window`, `layers`: the HWNDs; `trim`: memory; `pick`: this desktop or the page
 
 mod actions;
 mod anim;
@@ -28,6 +28,7 @@ pub mod model;
 mod outside;
 mod paint;
 mod panel;
+pub mod pick;
 mod scene;
 pub mod settings;
 pub mod shortcuts;
@@ -53,10 +54,5 @@ pub const WM_FE_CALL: u32 = WM_APP + 0x41;
 /// The screen was refreshed: the next frame of what moves (window.rs).
 pub const WM_FE_FRAME: u32 = WM_APP + 0x42;
 
-/// This process paints the desktop itself.
-pub fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::args().any(|a| a == "--native"))
-}
-
+pub use pick::enabled;
 pub use window::{create, save_now, shot, start};

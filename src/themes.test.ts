@@ -11,7 +11,7 @@ function customized(): Settings {
     grid: { ...DEFAULT_SETTINGS.grid, iconScale: 1.7, autoArrange: true },
     folders: { ...DEFAULT_SETTINGS.folders, panelColumns: 7 },
     search: { ...DEFAULT_SETTINGS.search, web: false },
-    performance: { gameMode: false, batteryMode: "off" },
+    performance: { lowRam: false, gameMode: false, batteryMode: "off" },
     wallpaper: { ...DEFAULT_SETTINGS.wallpaper, source: "color", color: "#123456", perPage: { "M1|2": { ...DEFAULT_SETTINGS.wallpaper.dayNight.night } } },
     icons: { ...DEFAULT_SETTINGS.icons, shape: "circle", pack: { name: "Paket", map: { chrome: "C:\\media\\chrome.png" } } },
     animation: { ...DEFAULT_SETTINGS.animation, speed: 1.5, sounds: true, soundVolume: 0.3, stiffness: 1.4 },

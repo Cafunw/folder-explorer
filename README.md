@@ -38,7 +38,7 @@ Requires Windows 11 (x64). WebView2 is already part of Windows 11. New versions 
 - **Search and command palette.** Start typing on the desktop to find apps, desktop items, files from the Windows index, Settings pages, a calculator and web search. Ctrl+Shift+P opens the command palette, Space opens Quick Look.
 - **Make it yours.** Theme presets, light and dark modes, icon plates and icon packs, a wallpaper per page or for day and night, an accent color taken from the wallpaper, and open and page animations.
 - **Locked groups.** Hide a group's content behind Windows Hello or a PIN.
-- **Light on your PC.** No CPU use when idle, game mode for full-screen apps, a battery mode, pages on every monitor, and icon sizes that follow Windows' own setting.
+- **Light on your PC.** A few MB of memory at rest (low memory mode, used when your setup allows it), no CPU use when idle, game mode for full-screen apps, a battery mode, pages on every monitor, and icon sizes that follow Windows' own setting.
 
 ## Screenshots
 

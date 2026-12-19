@@ -613,6 +613,18 @@ export const en: Dict = {
     searchRun: "Open the selected result",
   },
 
+  lowRam: "Low memory mode",
+  lowRamDesc:
+    "Paints the desktop without a browser engine: a few MB of memory at rest instead of a hundred. Folder Explorer restarts itself when you change this.",
+  lowRamWhy: {
+    restart: "Folder Explorer uses it from the next start.",
+    crashed: "Not in use now: it crashed twice in this version. Turn it off and on to try again.",
+    groups: "Not in use now: fences, stacks, tabs and smart, live, temporary or most-used groups aren't in this mode yet.",
+    headings: "Not in use now: headings and dividers aren't in this mode yet.",
+    pack: "Not in use now: icon packs aren't in this mode yet.",
+    wallpaper: "Not in use now: Folder Explorer's own wallpaper, blur and dimming aren't in this mode yet.",
+    accent: "Not in use now: taking the accent colour from the wallpaper isn't in this mode yet.",
+  },
   gameModeSetting: "Game mode",
   gameModeSettingDesc:
     "Animations pause while a full-screen or borderless full-screen app is in front; when every display is covered, the desktop goes fully to sleep.",

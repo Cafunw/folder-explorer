@@ -263,10 +263,20 @@ events sent to the page:
   websocket, and Vite's client reloads the whole page on resume (`npm run tauri dev` would show the
   desktop restarting after every game). Release builds suspend as described.
 
-### Native desktop (`native/`, `--native`)
-The desktop without a browser engine, written to use a few MB instead of a WebView2 process tree. Started
-only with `--native`: the WebView2 desktop stays the default until this one can do everything it can.
+### Native desktop (`native/`)
+The desktop without a browser engine, written to use a few MB instead of a WebView2 process tree.
 Settings and search stay web pages and only run while they are open.
+* Which desktop paints is decided once, at start (`pick.rs`): the native one when `performance.lowRam` is on
+  (default) and nothing is set up that it can't show (`blocker`: fences, stacks, tabs, group kinds, headings,
+  icon packs, own wallpaper / blur / dim, accent from the wallpaper). Teach it one of these, then take it out of
+  `blocker`. Dev builds use the page unless started with `--native`.
+* A change that needs the other desktop starts the app again (`change_over`): `saved` runs after every saved
+  layout or settings change. From page to native only when the user turns the setting on, never in the
+  middle of something. A menu action only the page knows (New ▸ Smart group) goes along as `--then`, and an open
+  Settings window comes back on the same section (`--settings`).
+* A crash of the native desktop (`is_crash`, seen by the watchdog from the exit code) brings the page up at once.
+  Two crashes of one version (`native-crashes.json`) keep the page until the next version or until the
+  setting is turned on again.
 * One layered window (`UpdateLayeredWindowIndirect`) takes the WebView2 window's place, so the z-order
   guard, the watchdog and hiding the Windows icons work on it unchanged. `prcDirty` hands over only
   the part that changed.
@@ -488,7 +498,8 @@ allowed for that window, and `cargo check` fails on a permission name that doesn
 | `show_search` | `{ initial?: string }` | `()` | positions / resumes the search window and emits `search-open { initial }` to it; a hidden window is shown by `reveal_search` (or after 400 ms), an open one is focused |
 | `reveal_search` | – | `()` | the search page painted the new query (after `search-open` / on mount): show + focus the window. Without it a webview just resumed from `TrySuspend` showed 1–2 blank acrylic frames. |
 | `take_search_initial` | – | `string` | the search window calls it on mount (first `search-open` may fire before it listens) |
-| `take_launch_new_group` | – | `boolean` | the desktop calls it once after `initDesktop`: true (once) when the process was started with `--new-group`; the desktop is raised and makes a new empty group |
+| `take_launch_action` | – | `{ id, cell? } \| null` | the desktop calls it once after `initDesktop`: the menu action (once) the process was started for with `--new-group` (`newgroup`) or `--then`; the desktop is raised and does it |
+| `low_ram_status` | – | `LowRamStatus` | whether low memory mode is in use: `on`, `off`, `restart` (from the next start), `crashed`, or what it can't show (`pick.rs`) |
 | `hide_search` | – | `()` | |
 | `raise_desktop` | `{ raised: boolean }` | `()` | |
 | `set_windows_icons_mode` | `{ enabled: boolean }` | `()` | true = hide our desktop window and show the Windows icons again (tray toggle) |
@@ -907,13 +918,16 @@ Group kinds / displays in the UI (`src/desktop/`):
 | flag | what it does |
 |---|---|
 | `--quit` | posts a private message to a running instance's desktop window, which quits gracefully (restoring the Windows icons); waits for the process to exit. Used by the installer hooks. |
-| `--new-group` | run by Windows' New ▸ New group: posts a private message to the running desktop window (after `AllowSetForegroundWindow` for it), which comes to the front with a new empty group being named (same as the tray's "Yeni grup"). Not running: the app starts and does the same once the desktop is ready (`take_launch_new_group`). |
+| `--new-group` | run by Windows' New ▸ New group: posts a private message to the running desktop window (after `AllowSetForegroundWindow` for it), which comes to the front with a new empty group being named (same as the tray's "Yeni grup"). Not running: the app starts and does the same once the desktop is ready (`take_launch_action`). |
 | `--delayed-start <s>` | internal: sleep `<s>` seconds before starting (the app restarts itself this way after an Explorer restart). |
 | `--show-icons` | makes the Windows desktop icons visible again and exits (safety net). |
-| `--watchdog <pid>` | internal: waits for `<pid>` to exit, then shows the Windows icons. |
-| `--watchdog-launch <pid>` | internal: starts `--watchdog <pid>` and exits, so the watchdog is outside the app's process tree. |
+| `--after <pid>` | internal: waits for `<pid>` to exit before starting (a change between the two desktops). |
+| `--then <json>` | internal: a menu action `{id, cell}` to do once the desktop is ready. |
+| `--settings` | internal: opens Settings on the section it was on. |
+| `--watchdog <pid> [--native]` | internal: waits for `<pid>` to exit, then shows the Windows icons. With `--native` a crash starts the app again with `--web`. |
+| `--watchdog-launch <pid> [--native]` | internal: starts `--watchdog` and exits, so the watchdog is outside the app's process tree. |
 | `--autostart` | passed by the "start with Windows" Startup-folder shortcut; a second instance launched with it stays silent. |
-| `--native` | experimental: the desktop is painted by the app itself instead of a WebView2 page (see *Native desktop*). |
+| `--native`, `--web` | paint the desktop natively or as a WebView2 page, whatever `pick.rs` would choose (see *Native desktop*). |
 | `--native-shot <state.json> <out.png> [group]` | paints the native desktop, or its open group of that name, from a saved state into a file and exits. |
 | `--start-with-windows on\|off [--language en\|tr]` | run by the installer after copying the files: stores `behavior.startWithWindows` and the installer's language as `language` in `state.json` (creating `settings` when there is none) and creates / removes the Startup shortcut, then exits. Settings without `grid` still count as a first run in the UI. |
 

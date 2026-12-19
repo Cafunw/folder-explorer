@@ -9,12 +9,16 @@ fn main() {
         let secs: u64 = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(3);
         std::thread::sleep(std::time::Duration::from_secs(secs));
     }
+    if let Some(i) = args.iter().position(|a| a == "--after") {
+        folder_explorer_lib::wait_for_exit(args.get(i + 1));
+    }
+    let native = args.iter().any(|a| a == "--native");
     if let Some(i) = args.iter().position(|a| a == "--watchdog-launch") {
-        folder_explorer_lib::launch_watchdog(args.get(i + 1));
+        folder_explorer_lib::launch_watchdog(args.get(i + 1), native);
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--watchdog") {
-        folder_explorer_lib::watchdog(args.get(i + 1));
+        folder_explorer_lib::watchdog(args.get(i + 1), native);
         return;
     }
     // Used by the installer/uninstaller: bring the Windows desktop icons back, no UI.

@@ -58,7 +58,7 @@ pub fn default_settings() -> Settings {
         page_indicator: PageIndicatorSettings { style: IndicatorStyle::Dots, position: IndicatorPosition::Bottom },
         selection: SelectionSettings { color: None, style: SelectionStyle::Fill, marquee_radius: 4.0 },
         search: SearchSettings { calculator: true, recent_files: true, files: true, settings_pages: true, web: true },
-        performance: PerformanceSettings { game_mode: true, battery_mode: BatteryMode::Auto },
+        performance: PerformanceSettings { low_ram: true, game_mode: true, battery_mode: BatteryMode::Auto },
         grid: GridSettings {
             auto_size: true,
             icon_size: 48.0,
@@ -306,6 +306,7 @@ pub fn normalize_settings(raw: &Value) -> Settings {
             web: sr.at("web").bool(d.search.web),
         },
         performance: PerformanceSettings {
+            low_ram: pf.at("lowRam").bool(d.performance.low_ram),
             game_mode: pf.at("gameMode").bool(d.performance.game_mode),
             battery_mode: pf.at("batteryMode").one_of(d.performance.battery_mode),
         },

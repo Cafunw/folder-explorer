@@ -25,17 +25,24 @@ mod windows_mgr;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
-/// `folder-explorer.exe --watchdog <pid>`: wait for the main process and restore the icons.
-pub fn watchdog(pid: Option<&String>) {
+/// `folder-explorer.exe --watchdog <pid> [--native]`: wait for the main process and restore the icons.
+pub fn watchdog(pid: Option<&String>, native: bool) {
     if let Some(pid) = pid.and_then(|p| p.parse::<u32>().ok()) {
-        desktop_window::run_watchdog(pid);
+        desktop_window::run_watchdog(pid, native);
     }
 }
 
-/// `folder-explorer.exe --watchdog-launch <pid>`: start the watchdog outside the caller's process tree.
-pub fn launch_watchdog(pid: Option<&String>) {
+/// `folder-explorer.exe --watchdog-launch <pid> [--native]`: start the watchdog outside the caller's process tree.
+pub fn launch_watchdog(pid: Option<&String>, native: bool) {
     if let Some(pid) = pid.filter(|p| p.parse::<u32>().is_ok()) {
-        desktop_window::launch_watchdog(pid);
+        desktop_window::launch_watchdog(pid, native);
+    }
+}
+
+/// `folder-explorer.exe --after <pid>`: the copy that starts this one is still ending.
+pub fn wait_for_exit(pid: Option<&String>) {
+    if let Some(pid) = pid.and_then(|p| p.parse::<u32>().ok()) {
+        desktop_window::wait_for_exit(pid);
     }
 }
 
@@ -170,7 +177,7 @@ pub fn run() {
             commands::open_settings_window,
             commands::show_search,
             commands::take_search_initial,
-            commands::take_launch_new_group,
+            commands::take_launch_action,
             commands::hide_search,
             commands::reveal_search,
             commands::raise_desktop,
@@ -179,6 +186,7 @@ pub fn run() {
             commands::begin_native_drop,
             commands::set_drop_dest,
             commands::set_backdrop_blur,
+            commands::low_ram_status,
             commands::check_update,
             commands::install_update,
         ])
@@ -202,12 +210,23 @@ pub fn run() {
             let handle = app.handle().clone();
             util::set_app(handle.clone());
             store::init();
-            if std::env::args().any(|a| a == "--new-group") {
-                windows_mgr::set_launch_new_group();
+            let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|a| a == "--new-group") {
+                windows_mgr::set_launch_action(serde_json::json!({ "id": "newgroup" }));
+            } else if let Some(then) = args.iter().position(|a| a == "--then").and_then(|i| args.get(i + 1)) {
+                windows_mgr::set_launch_action(serde_json::from_str(then).unwrap_or_default());
             }
             // Must happen before the Windows icons are hidden.
             desktop_window::init_windows_layout();
-            desktop_window::create(&handle)?;
+            if let Err(e) = desktop_window::create(&handle) {
+                if !native::enabled() {
+                    return Err(e.into());
+                }
+                // the page is the way out when this desktop can't even start
+                native::pick::count_crash();
+                desktop_window::start_again(&handle, &["--web".into()]);
+                return Ok(());
+            }
             items::start_watcher();
             wallpaper::start_watch();
             let _ = wallpaper::get_wallpapers();
@@ -215,6 +234,9 @@ pub fn run() {
             let settings = store::settings();
             windows_mgr::apply_settings(&handle, &settings);
             update::start(handle.clone());
+            if args.iter().any(|a| a == "--settings") {
+                let _ = windows_mgr::open_settings_again(&handle);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

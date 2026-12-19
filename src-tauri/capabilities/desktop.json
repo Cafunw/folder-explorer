@@ -54,7 +54,7 @@
     "allow-show-properties",
     "allow-show-search",
     "allow-start-drag-out",
-    "allow-take-launch-new-group",
+    "allow-take-launch-action",
     "allow-unwatch-folder",
     "allow-watch-folder"
   ]

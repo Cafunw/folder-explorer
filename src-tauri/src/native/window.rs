@@ -30,7 +30,7 @@ use super::shortcuts::{code_of_scan, key_name, KeyPress};
 use super::outside::{copy_and_move, Keys};
 use super::sound::{self, Sound};
 use super::types::LockMethod;
-use super::{actions, input, model, settings, trim, DesktopItem, WM_FE_CALL, WM_FE_FRAME, WM_FE_ICONS};
+use super::{actions, input, model, pick, settings, trim, DesktopItem, WM_FE_CALL, WM_FE_FRAME, WM_FE_ICONS};
 use crate::env::{self, Point, Rect};
 use crate::lang::t;
 use crate::{commands, ctxmenu, desktop_window, explorer_menu, hello, icons, items, native_drop, quiet, shell, store, util, windows_mgr};
@@ -241,7 +241,8 @@ fn run(d: Do) {
             timer(TIMER_SETTINGS, SAVE_AFTER);
         }
         Do::Refresh => refresh(Vec::new()),
-        Do::Toast(text) => layers::show_toast(&text),
+        Do::Toast(text) => layers::show_toast(&text, false),
+        Do::Notice(text) => layers::show_toast(&text, true),
         Do::Unlock(id) if peek(|d| d.layout.folders.get(&id).and_then(|f| f.lock.as_ref()).map(|l| l.method)).flatten() == Some(LockMethod::Pin) => {
             run(Do::Dialog { kind: "unlock", id });
         }
@@ -370,6 +371,19 @@ fn run(d: Do) {
             _ => ctxmenu::invoke_verb(paths, vec!["properties".into()]).map(|_| ()),
         }),
         Do::Paste => try_background(shell::paste),
+        Do::Elsewhere { id, cell } => match id.as_str() {
+            "display" => try_background(|| shell::open_item("ms-settings:display".into())),
+            "personalize" => try_background(|| shell::open_item("ms-settings:personalization".into())),
+            "terminal" => {
+                let dir = peek(|d| d.env.desktop_dir.clone()).unwrap_or_default();
+                try_background(move || shell::open_terminal(dir));
+            }
+            "newsmart" | "newlive" | "newfrequent" | "newheading" | "newdivider" => {
+                layers::show_toast(t("Opening the desktop that can show this", "Bunu gösterebilen masaüstü açılıyor"), false);
+                pick::change_over(Some(serde_json::json!({ "id": id, "cell": cell })));
+            }
+            _ => {}
+        },
         Do::Dialog { kind, id } => {
             save_now(); // the page reads the layout from the disk
             let what = match kind {
@@ -589,6 +603,9 @@ pub fn start(hwnd: HWND) -> Result<(), String> {
     with(|d| d.fx.calm = calm());
     listen();
     native_drop::attach(hwnd);
+    if let Some(p) = windows_mgr::take_launch_action() {
+        menu_action(&p);
+    }
     Ok(())
 }
 
@@ -603,6 +620,17 @@ fn build(layout: &Value, raw: &Value, env: env::Environment, size: (i32, i32), n
     }
     d.apply_items(items, &[]);
     d
+}
+
+/// An entry of the desktop menu, the tray menu or the palette: {id or action, cell}.
+fn menu_action(p: &Value) {
+    let id = p["id"].as_str().or(p["action"].as_str()).unwrap_or_default().to_string();
+    let cell = model::clean_placement(&p["cell"]);
+    call(move |d| {
+        if !d.action(&id, cell.clone()) {
+            d.todo.push(Do::Elsewhere { id, cell });
+        }
+    });
 }
 
 /// The events the WebView2 desktop gets from the rest of the app.
@@ -626,16 +654,7 @@ fn listen() {
     });
     app.listen_any("quiet-changed", |_| call(|d| d.fx.calm = calm()));
     for event in ["menu-action", "tray-action", "palette-action"] {
-        app.listen_any(event, |e| {
-            let p = json(e.payload());
-            let id = p["id"].as_str().or(p["action"].as_str()).unwrap_or_default().to_string();
-            let cell = model::clean_placement(&p["cell"]);
-            call(move |d| {
-                if !d.action(&id, cell) {
-                    d.toast("This isn't in the native desktop yet", "Bu, native masaüstünde henüz yok");
-                }
-            });
-        });
+        app.listen_any(event, |e| menu_action(&json(e.payload())));
     }
     app.listen_any("open-virtual-folder", |e| {
         let id = json(e.payload())["folderId"].as_str().unwrap_or_default().to_string();
@@ -647,6 +666,11 @@ fn listen() {
     app.listen_any("item-opened", |e| {
         let id = json(e.payload())["id"].as_str().unwrap_or_default().to_string();
         call(move |d| d.record_open(&id));
+    });
+    app.listen_any("update-available", |e| {
+        let version = json(e.payload())["version"].as_str().unwrap_or_default().to_string();
+        let text = t("is available. Click to install it.", "hazır. Yüklemek için tıkla.");
+        call(move |d| d.todo.push(Do::Notice(format!("Folder Explorer {version} {text}"))));
     });
     let keys = |p: &Value| Keys { ctrl: p["ctrl"] == true, shift: p["shift"] == true };
     // (physical px of the window, as native_drop.rs reports them)
@@ -784,10 +808,25 @@ unsafe fn input_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, in_panel: 
     Some(LRESULT(0))
 }
 
+/// The notice of a new version was clicked.
+fn install_update() {
+    call(|d| d.toast("Downloading the update; Folder Explorer restarts by itself", "Güncelleme indiriliyor; Folder Explorer kendiliğinden yeniden açılır"));
+    background(|| {
+        let done = util::app().map(|app| tauri::async_runtime::block_on(crate::update::install(app)));
+        if !matches!(done, Some(Ok(()))) {
+            call(|d| d.toast("Couldn't get the update. Try again later", "Güncelleme alınamadı. Daha sonra yeniden dene"));
+        }
+    });
+}
+
 /// The open group, the dragged icon and the message.
 unsafe extern "system" fn layer_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_CTLCOLOREDIT || msg == WM_ERASEBKGND {
         return layers::edit_colors(hwnd, msg, HDC(wp.0 as *mut _));
+    }
+    if msg == WM_LBUTTONUP && layers::is_notice(hwnd) {
+        install_update();
+        return LRESULT(0);
     }
     if hwnd == PANEL.get() {
         if msg == WM_ACTIVATE && (wp.0 & 0xffff) as u32 == WA_INACTIVE {
@@ -850,8 +889,9 @@ unsafe fn timer(hwnd: HWND, id: usize) {
             UNSAVED.set((false, UNSAVED.get().1));
             if let Some(l) = layout_json() {
                 background(move || {
-                    if store::save_layout(l).is_err() {
-                        call(|d| d.toast("Couldn't save the layout", "Düzen kaydedilemedi"));
+                    match store::save_layout(l) {
+                        Ok(()) => pick::saved(&Value::Null),
+                        Err(_) => call(|d| d.toast("Couldn't save the layout", "Düzen kaydedilemedi")),
                     }
                 });
             }

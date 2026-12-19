@@ -6,6 +6,7 @@
     "settings"
   ],
   "permissions": [
+    "allow-low-ram-status",
     "allow-check-update",
     "allow-export-state",
     "allow-export-theme",

@@ -607,6 +607,18 @@ const tr = {
     searchRun: "Seçili sonucu aç",
   },
 
+  lowRam: "Düşük RAM modu",
+  lowRamDesc:
+    "Masaüstünü tarayıcı motoru olmadan çizer, boşta yüz yerine birkaç MB RAM yeter. Değiştirince Folder Explorer kendini yeniden açar.",
+  lowRamWhy: {
+    restart: "Folder Explorer bir sonraki açılışta bu modla başlar.",
+    crashed: "Bu sürümde iki kez çöktüğü için şu an kullanılmıyor. Yeniden denemek için kapatıp aç.",
+    groups: "Şu an kullanılmıyor: kutu, yığın, sekme ve akıllı, canlı, geçici ya da en çok kullanılanlar grupları bu modda henüz yok.",
+    headings: "Şu an kullanılmıyor: başlık ve ayraçlar bu modda henüz yok.",
+    pack: "Şu an kullanılmıyor: simge paketleri bu modda henüz yok.",
+    wallpaper: "Şu an kullanılmıyor: Folder Explorer'ın kendi duvar kağıdı, bulanıklık ve karartma bu modda henüz yok.",
+    accent: "Şu an kullanılmıyor: vurgu rengini duvar kağıdından almak bu modda henüz yok.",
+  },
   gameModeSetting: "Oyun modu",
   gameModeSettingDesc:
     "Tam ekran ya da tam ekran pencereli bir uygulama öndeyken animasyonlar durur; tüm ekranlar kaplıysa masaüstü tamamen uyur.",

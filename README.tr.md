@@ -107,7 +107,7 @@ Ayarlar penceresinin bölümleri (çoğunda canlı önizleme var):
   Boşluk ile hızlı önizleme, dosyayı uygulamaya bırakınca o uygulamayla aç, Windows'un Yeni
   menüsünde "Yeni grup oluştur"), **Arama** (yazınca ara;
   hesap makinesi, son kullanılan dosyalar, dosyalar, Windows ayarları, web'de ara), **Performans**
-  (oyun modu, pil modu), **Yedekleme**.
+  (düşük RAM modu, oyun modu, pil modu), **Yedekleme**.
 
 **Duvar kağıdı ve görünüm ayrıntıları:** Bir sayfanın kendi duvar kağıdı varsa o gösterilir, yoksa
 gece saatlerinde gece duvar kağıdı, yoksa ana duvar kağıdı; sayfa değişince yumuşakça geçer. Gündüz /

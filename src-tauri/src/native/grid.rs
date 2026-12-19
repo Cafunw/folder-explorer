@@ -261,7 +261,7 @@ pub(super) fn default_settings() -> Settings {
         "pageIndicator": { "style": "dots", "position": "bottom" },
         "selection": { "color": null, "style": "fill", "marqueeRadius": 4 },
         "search": { "calculator": true, "recentFiles": true, "files": true, "settingsPages": true, "web": true },
-        "performance": { "gameMode": true, "batteryMode": "auto" },
+        "performance": { "lowRam": true, "gameMode": true, "batteryMode": "auto" },
         "grid": {
             "autoSize": true, "iconSize": 48, "iconScale": 1, "cellWidth": 84, "cellHeight": 96,
             "labels": true, "labelLines": 2, "autoArrange": false

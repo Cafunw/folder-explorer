@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
+use serde_json::Value;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::config::WindowEffectsConfig;
@@ -22,8 +23,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use crate::{desktop_window, quiet, store, util};
 
 static PENDING_SEARCH: Mutex<Option<String>> = Mutex::new(None);
-/// Started by `--new-group` (Windows' Yeni ▸ menu while the app was not running).
-static LAUNCH_NEW_GROUP: AtomicBool = AtomicBool::new(false);
+/// A menu action ({id, cell}) this process was started for: `--new-group` (Windows' Yeni ▸ menu while the
+/// app was not running) or `--then` (the native desktop handed it over).
+static LAUNCH_ACTION: Mutex<Option<Value>> = Mutex::new(None);
 
 pub struct TrayState {
     pub lock: CheckMenuItem<Wry>,
@@ -335,14 +337,14 @@ pub fn new_group(app: &AppHandle) {
     let _ = app.emit_to("desktop", "tray-action", TrayAction { action: "new-group" });
 }
 
-pub fn set_launch_new_group() {
-    LAUNCH_NEW_GROUP.store(true, Ordering::SeqCst);
+pub fn set_launch_action(action: Value) {
+    *LAUNCH_ACTION.lock().unwrap() = Some(action).filter(|a| a["id"].is_string());
 }
 
-/// The desktop asks once it is ready; true = make the group now (the desktop is raised already).
-pub fn take_launch_new_group() -> bool {
-    let pending = LAUNCH_NEW_GROUP.swap(false, Ordering::SeqCst);
-    if pending {
+/// The desktop asks once it is ready, and does it then (it is raised already).
+pub fn take_launch_action() -> Option<Value> {
+    let pending = LAUNCH_ACTION.lock().unwrap().take();
+    if pending.is_some() {
         desktop_window::set_raised(true, true);
     }
     pending
@@ -387,6 +389,15 @@ pub fn show_dialog(app: &AppHandle, what: &serde_json::Value) -> Result<(), Stri
 }
 
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
+    settings_window(app, "window.__FE_VIEW__ = 'settings';")
+}
+
+/// After a change of desktops: the settings page the user was on.
+pub fn open_settings_again(app: &AppHandle) -> Result<(), String> {
+    settings_window(app, "window.__FE_VIEW__ = 'settings'; window.__FE_AGAIN__ = true;")
+}
+
+fn settings_window(app: &AppHandle, script: &str) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -400,7 +411,7 @@ pub fn open_settings(app: &AppHandle) -> Result<(), String> {
         .center()
         .transparent(true)
         .effects(effects(Effect::Mica))
-        .initialization_script("window.__FE_VIEW__ = 'settings';")
+        .initialization_script(script)
         .visible(true)
         .build()
         .map_err(|e| e.to_string())?;

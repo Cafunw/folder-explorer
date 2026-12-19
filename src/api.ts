@@ -1,11 +1,13 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { MenuPick } from "./menu/model";
 import type {
   BackupInfo,
   DesktopItem,
   DirPreview,
   Environment,
   FoundFile,
+  LowRamStatus,
   PersistedState,
   Quiet,
   RecentFile,
@@ -85,7 +87,8 @@ export const api = {
   hideSearch: () => invoke<void>("hide_search"),
   revealSearch: () => invoke<void>("reveal_search"),
   takeSearchInitial: () => invoke<string>("take_search_initial"),
-  takeLaunchNewGroup: () => invoke<boolean>("take_launch_new_group"),
+  takeLaunchAction: () => invoke<MenuPick | null>("take_launch_action"),
+  lowRamStatus: () => invoke<LowRamStatus>("low_ram_status"),
   raiseDesktop: (raised: boolean) => invoke<void>("raise_desktop", { raised }),
   setWindowsIconsMode: (enabled: boolean) => invoke<void>("set_windows_icons_mode", { enabled }),
   quitApp: () => invoke<void>("quit_app"),
