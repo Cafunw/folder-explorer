@@ -263,6 +263,39 @@ events sent to the page:
   websocket, and Vite's client reloads the whole page on resume (`npm run tauri dev` would show the
   desktop restarting after every game). Release builds suspend as described.
 
+### Native desktop (`native/`, `--native`)
+The desktop without a browser engine, written to use a few MB instead of a WebView2 process tree. Started
+only with `--native`: the WebView2 desktop stays the default until this one can do everything it can.
+Settings and search stay web pages and only run while they are open.
+* One layered window (`UpdateLayeredWindowIndirect`) takes the WebView2 window's place, so the z-order
+  guard, the watchdog and hiding the Windows icons work on it unchanged. `prcDirty` hands over only
+  the part that changed.
+* The canvas is a DIB that exists only while something is painted; Windows keeps its own copy of the
+  window's picture. `trim.rs` gives memory back 4 s after the last repaint.
+* An open group is a small window of its own above the apps, so the desktop is never raised over them
+  (`set_raised` does nothing). Its glass is one picture of what was behind it when it opened.
+* `Desk` (`desk.rs`, `drag.rs`, `panel.rs`, `history.rs`, `actions.rs`) holds the state and never calls
+  Windows: a call could send messages back while it is borrowed. It queues `Do`s, which `window.rs`
+  works off afterwards; shell work runs on a thread and comes back through `call`.
+* Motion: nothing is told to animate. After every change `settle` (`live.rs`) compares what should be seen with
+  what was seen and starts the differences; `tick` runs per frame. `anim.rs` computes Motion's own
+  duration-based springs, `fx.rs` mirrors `src/desktop/fx.ts`. Frames come from a thread that waits for the
+  compositor (`DwmFlush`) and ends with the last motion, so a still desktop uses no CPU. Every frame paints only
+  the dirty rectangles; a test compares each one with a full repaint.
+* Behind an open group: one `BitBlt` of the screen, kept at an eighth of its size, with our own icons computed back out
+  of it (`Bitmap::frosted`) because they give way.
+* Text (`text.rs`) comes from DirectWrite with Chromium's settings: ClearType's three subpixels averaged to
+  grey, lines broken by the same widths, and edge pixels made stronger by Skia's curve
+  (`paint::text_curve`, measured against Edge). GDI's own text was thinner and wider. Draw text with
+  `Canvas::text`, never with `mask`. `cargo test --lib font_sheet -- --ignored` draws a sheet to compare.
+* Dialogs (customize, add app, PIN, Quick Look) are the WebView2 desktop's own, on a page (`DialogHost.tsx`, window
+  `dialogs`) that lives only while one is open. It loads the state from the disk; its `save_layout` comes
+  back as `layout-edited`.
+* `grid`, `model`, `blocks`, `smart`, `settings`, `visual`, `shortcuts`, `input` and `kinds` are ports of the
+  rules in `src/`. A change to one side belongs in the other too, with its test.
+* `desk_tests.rs` presses, drags and types without a window. `--native-shot` paints a saved state into
+  a PNG.
+
 ### Background threads and idle cost
 | thread | wakes |
 |---|---|
@@ -885,6 +918,8 @@ Group kinds / displays in the UI (`src/desktop/`):
 | `--watchdog <pid>` | internal: waits for `<pid>` to exit, then shows the Windows icons. |
 | `--watchdog-launch <pid>` | internal: starts `--watchdog <pid>` and exits, so the watchdog is outside the app's process tree. |
 | `--autostart` | passed by the "start with Windows" Startup-folder shortcut; a second instance launched with it stays silent. |
+| `--native` | experimental: the desktop is painted by the app itself instead of a WebView2 page (see *Native desktop*). |
+| `--native-shot <state.json> <out.png> [group]` | paints the native desktop, or its open group of that name, from a saved state into a file and exits. |
 | `--start-with-windows on\|off [--language en\|tr]` | run by the installer after copying the files: stores `behavior.startWithWindows` and the installer's language as `language` in `state.json` (creating `settings` when there is none) and creates / removes the Startup shortcut, then exits. Settings without `grid` still count as a first run in the UI. |
 
 ## Installer

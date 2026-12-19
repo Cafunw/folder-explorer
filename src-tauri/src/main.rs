@@ -37,5 +37,11 @@ fn main() {
         folder_explorer_lib::show_icons();
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--native-shot") {
+        if let (Some(state), Some(out)) = (args.get(i + 1), args.get(i + 2)) {
+            folder_explorer_lib::native_shot(state, out, args.get(i + 3).map(String::as_str));
+        }
+        return;
+    }
     folder_explorer_lib::run()
 }

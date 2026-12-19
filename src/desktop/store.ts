@@ -125,7 +125,18 @@ function trackSave(what: string, p: Promise<void>) {
 let saveTimer: number | undefined;
 function scheduleSave() {
   window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => trackSave("save_layout", api.saveLayout(get().layout)), 350);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined;
+    trackSave("save_layout", api.saveLayout(get().layout));
+  }, 350);
+}
+
+/** A change still waiting for its save is written now (the page is about to go). */
+export async function flushSave() {
+  if (saveTimer === undefined) return;
+  window.clearTimeout(saveTimer);
+  saveTimer = undefined;
+  await api.saveLayout(get().layout);
 }
 
 export function saveSettings(next: Settings) {
@@ -460,7 +471,8 @@ export function applyQuiet(q: Quiet) {
 
 // ---------------------------------------------------------------- boot
 
-export async function initDesktop() {
+/** `save` = false: a dialog page (DialogHost) that has changed nothing yet. */
+export async function initDesktop(save = true) {
   const [env, state, items] = await Promise.all([
     api.getEnvironment(),
     api.loadState(),
@@ -515,7 +527,7 @@ export async function initDesktop() {
     layout,
     ready: true,
   });
-  scheduleSave();
+  if (save) scheduleSave();
   if (firstRun || migrating) trackSave("save_settings", api.saveSettings(settings));
   refreshWallpapers();
 }

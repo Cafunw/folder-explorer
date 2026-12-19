@@ -221,7 +221,8 @@ pub fn shell_bitmap(parsing: &str, size: u32) -> Result<HBITMAP, String> {
     }
 }
 
-fn render_png(parsing: &str, size: u32) -> Result<Vec<u8>, String> {
+/// The shell's picture of an item as straight-alpha RGBA. Needs STA.
+pub fn shell_pixels(parsing: &str, size: u32) -> Result<(u32, u32, Vec<u8>), String> {
     let hbmp = shell_bitmap(parsing, size)?;
     let res = unsafe { bitmap_rgba(hbmp) };
     unsafe {
@@ -229,6 +230,11 @@ fn render_png(parsing: &str, size: u32) -> Result<Vec<u8>, String> {
     }
     let (w, h, mut rgba) = res?;
     strip_icon_frame(w as usize, h as usize, &mut rgba);
+    Ok((w, h, rgba))
+}
+
+fn render_png(parsing: &str, size: u32) -> Result<Vec<u8>, String> {
+    let (w, h, rgba) = shell_pixels(parsing, size)?;
     encode_png(w, h, &rgba)
 }
 

@@ -12,6 +12,7 @@ mod icons;
 mod items;
 mod lang;
 mod live;
+mod native;
 mod native_drop;
 mod quiet;
 mod shell;
@@ -81,6 +82,17 @@ pub fn new_group() -> bool {
 /// panic that aborts the process is covered by the watchdog.
 fn panic_ends_app(thread_name: Option<&str>) -> bool {
     thread_name == Some("main")
+}
+
+/// `folder-explorer.exe --native-shot <state.json> <out.png> [group]`: see `native::shot`.
+pub fn native_shot(state: &str, out: &str, group: Option<&str>) {
+    unsafe {
+        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    if let Err(e) = native::shot(state, out, group) {
+        eprintln!("{e}");
+    }
 }
 
 pub fn run() {
@@ -217,11 +229,14 @@ pub fn run() {
     app.run(|app, event| match event {
         RunEvent::ExitRequested { api, code, .. } => {
             // Closing the last secondary window must not quit; only an explicit exit does.
-            if code.is_none() && app.get_webview_window("desktop").is_some() {
+            if code.is_none() && (native::enabled() || app.get_webview_window("desktop").is_some()) {
                 api.prevent_exit();
             }
         }
-        RunEvent::Exit => desktop_window::restore_icons(),
+        RunEvent::Exit => {
+            native::save_now();
+            desktop_window::restore_icons();
+        }
         _ => {}
     });
 }

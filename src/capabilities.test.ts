@@ -11,6 +11,7 @@ const VIEWS: Record<string, string> = {
   desktop: "./desktop/DesktopView.tsx",
   search: "./search/SearchView.tsx",
   settings: "./settings/SettingsView.tsx",
+  dialogs: "./desktop/DialogHost.tsx",
 };
 
 /** `api.<name>` → the command it invokes, read from `api` in api.ts. */

@@ -3,7 +3,8 @@
   "identifier": "desktop",
   "description": "Masaüstü penceresinin uygulama komutları",
   "windows": [
-    "desktop"
+    "desktop",
+    "dialogs"
   ],
   "permissions": [
     "allow-begin-native-drop",

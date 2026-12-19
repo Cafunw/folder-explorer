@@ -108,6 +108,8 @@ static SEARCH_ACTIVE: AtomicBool = AtomicBool::new(true);
 static DESKTOP_ACTIVE: AtomicBool = AtomicBool::new(true);
 static SEARCH_REST_GEN: AtomicU64 = AtomicU64::new(0);
 const SEARCH_SUSPEND_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+/// Native desktop: how much later a hidden search is closed for good, and WebView2 with it.
+const SEARCH_CLOSE_AFTER: std::time::Duration = std::time::Duration::from_secs(55);
 /// A hidden search window waiting to be shown (its open number; 0 = none): the page asks for it
 /// once the new query is painted (`reveal_search`), so a resumed webview never shows a blank /
 /// stale acrylic frame first. Shown anyway after `SEARCH_REVEAL_FALLBACK`.
@@ -202,6 +204,16 @@ fn rest_search(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(SEARCH_SUSPEND_AFTER);
         if SEARCH_REST_GEN.load(Ordering::SeqCst) != gen || SEARCH_ACTIVE.load(Ordering::SeqCst) {
+            return;
+        }
+        if crate::native::enabled() {
+            // nothing else needs WebView2: a search that isn't used again soon takes it along
+            std::thread::sleep(SEARCH_CLOSE_AFTER);
+            if SEARCH_REST_GEN.load(Ordering::SeqCst) == gen && !SEARCH_ACTIVE.load(Ordering::SeqCst) {
+                if let Some(w) = app.get_webview_window("search") {
+                    let _ = w.destroy();
+                }
+            }
             return;
         }
         if let Some(win) = app.get_webview_window("search") {
@@ -342,6 +354,36 @@ pub fn hide_search(app: &AppHandle) {
         let _ = w.hide();
         rest_search(app);
     }
+}
+
+/// A dialog of the native desktop (`what` = the page's DialogState): the desktop's own web dialogs on a
+/// clear page over the whole desktop. The page closes the window when the dialog is done, and WebView2
+/// goes with it. Not on the main thread.
+pub fn show_dialog(app: &AppHandle, what: &serde_json::Value) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("dialogs") {
+        let _ = w.set_focus();
+        return Ok(()); // one at a time
+    }
+    let (o, (w, h)) = (desktop_window::window_origin(), desktop_window::window_size());
+    let win = WebviewWindowBuilder::new(app, "dialogs", WebviewUrl::App("index.html?view=dialogs".into()))
+        .title("Folder Explorer")
+        .decorations(false)
+        .transparent(true)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .shadow(false)
+        .visible(false)
+        .initialization_script(format!("window.__FE_VIEW__ = 'dialogs'; window.__FE_DIALOG__ = {what};"))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
+    let _ = win.set_position(PhysicalPosition::new(o.x, o.y));
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(())
 }
 
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {

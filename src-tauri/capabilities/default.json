@@ -5,7 +5,8 @@
   "windows": [
     "desktop",
     "search",
-    "settings"
+    "settings",
+    "dialogs"
   ],
   "permissions": [
     "core:default",

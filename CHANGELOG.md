@@ -9,6 +9,8 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 - *Settings ▸ Shortcuts* lists every keyboard shortcut with its keys. Press new keys to change one, turn it off or put it back to its default; shortcuts that share keys are flagged, and *Reset all* restores them all. Changes work at once, without a restart, and the default keys are the same as before.
 - *Settings ▸ Labels ▸ Show sizes* writes the size under each icon: a file's own size, everything inside a folder, what the Recycle Bin holds and the total of a group (a live group: its folder). Folder sizes are worked out in the background and never download OneDrive files. Off by default.
 
+- Experimental: started with `--native`, the desktop is painted by the app itself instead of a WebView2 page and needs a few MB of memory instead of a hundred or more. It opens the same layout and has the same animations; fences, headings, stacks, tabs, live groups, icon packs and wallpapers of our own are still missing there, so the WebView2 desktop stays the default.
+
 ### Fixed
 
 - The desktop no longer stays in front of your apps after Alt+Tab, with its icons drawn over the window you switched to. It goes back behind them within a second and a half.

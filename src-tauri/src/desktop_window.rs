@@ -335,8 +335,12 @@ pub fn restart_after_explorer() {
     let Ok(exe) = std::env::current_exe() else { return };
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let mut args = vec!["--delayed-start", "4", "--autostart"];
+    if crate::native::enabled() {
+        args.push("--native");
+    }
     let _ = std::process::Command::new(exe)
-        .args(["--delayed-start", "4", "--autostart"])
+        .args(args)
         .creation_flags(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB)
         .spawn();
 }
@@ -763,7 +767,8 @@ fn place_bottom(hwnd: HWND) {
 
 pub fn set_raised(raised: bool, focus: bool) {
     let h = desktop_hwnd();
-    if h.is_invalid() || windows_icons_mode() {
+    // the native desktop never comes over the apps: an open group has a window of its own
+    if h.is_invalid() || windows_icons_mode() || crate::native::enabled() {
         return;
     }
     RAISED.store(raised, Ordering::SeqCst);
@@ -1279,6 +1284,12 @@ fn apply_bounds(hwnd: HWND) {
     ALLOW_MOVE.store(false, Ordering::SeqCst);
 }
 
+/// Width and height of the desktop window (physical px).
+pub fn window_size() -> (i32, i32) {
+    let b = *BOUNDS.lock().unwrap();
+    (b.width, b.height)
+}
+
 pub fn window_origin() -> Point {
     let b = *BOUNDS.lock().unwrap();
     Point { x: b.x, y: b.y }
@@ -1435,11 +1446,7 @@ fn reveal() {
     dlog!("desktop window revealed");
 }
 
-pub fn create(app: &AppHandle) -> Result<(), String> {
-    STARTED.get_or_init(std::time::Instant::now);
-    let bounds = window_bounds();
-    *BOUNDS.lock().unwrap() = bounds;
-
+fn create_webview(app: &AppHandle) -> Result<HWND, String> {
     let win = WebviewWindowBuilder::new(app, "desktop", WebviewUrl::App("index.html?view=desktop".into()))
         .title("Folder Explorer Masaüstü") // keep in sync with DESKTOP_TITLE
         .decorations(false)
@@ -1476,7 +1483,15 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         watch_drops(&wv.controller(), drop_app);
     });
 
-    let hwnd = HWND(win.hwnd().map_err(|e| e.to_string())?.0 as *mut _);
+    Ok(HWND(win.hwnd().map_err(|e| e.to_string())?.0 as *mut _))
+}
+
+pub fn create(app: &AppHandle) -> Result<(), String> {
+    STARTED.get_or_init(std::time::Instant::now);
+    let bounds = window_bounds();
+    *BOUNDS.lock().unwrap() = bounds;
+    let native = crate::native::enabled();
+    let hwnd = if native { crate::native::create(DESKTOP_TITLE, bounds)? } else { create_webview(app)? };
     DESKTOP.store(hwnd.0 as isize, Ordering::SeqCst);
     enable_dark_menus(hwnd);
 
@@ -1485,7 +1500,10 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         SetWindowLongPtrW(hwnd, GWL_STYLE, enforce_style(style) as isize);
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, enforce_exstyle(ex) as isize);
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        if !native {
+            // (the native window hands Windows its own pixels instead)
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        }
         let _ = SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(1 as *mut _)));
         // "Show desktop" peek hides every window except those excluded from it: we stay visible.
         let excluded: i32 = 1;
@@ -1516,11 +1534,16 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
 
     spawn_watchdog();
 
-    // Fallback reveal in case the page-load event never fires.
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(10));
+    if native {
+        crate::native::start(hwnd)?;
         reveal();
-    });
+    } else {
+        // Fallback reveal in case the page-load event never fires.
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(10));
+            reveal();
+        });
+    }
 
     // Event-driven z-order guard (see "Z-order guard and system events").
     std::thread::Builder::new().name("fe-zguard".into()).spawn(run_guard).ok();
@@ -1587,6 +1610,9 @@ pub fn set_windows_icons_mode(enabled: bool) {
 }
 
 pub fn scale_factor(app: &AppHandle) -> f64 {
+    if crate::native::enabled() {
+        return unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(desktop_hwnd()) }.max(96) as f64 / 96.0;
+    }
     app.get_webview_window("desktop").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0)
 }
 

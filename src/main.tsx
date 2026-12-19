@@ -23,7 +23,9 @@ const load: () => Promise<ComponentType> =
     ? () => import("./search/SearchView").then((m) => m.SearchView)
     : view === "settings"
       ? () => import("./settings/SettingsView").then((m) => m.SettingsView)
-      : () => import("./desktop/DesktopView").then((m) => m.DesktopView);
+      : view === "dialogs"
+        ? () => import("./desktop/DialogHost").then((m) => m.DialogHost)
+        : () => import("./desktop/DesktopView").then((m) => m.DesktopView);
 
 // same rule as normalizeSettings: anything but "tr" is English
 const langOf = (s: unknown): Language => ((s as { language?: unknown } | null)?.language === "tr" ? "tr" : "en");

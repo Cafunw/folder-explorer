@@ -89,9 +89,20 @@ pub fn show() {
     }
 }
 
+/// The native desktop has no WebView2 that takes the drags first: its window is the drop target itself.
+/// Main thread.
+pub fn attach(hwnd: HWND) {
+    unsafe {
+        let target: IDropTarget = LayerTarget::default().into();
+        if RegisterDragDrop(hwnd, &target).is_ok() {
+            LAYER.store(hwnd.0 as isize, Ordering::SeqCst);
+        }
+    }
+}
+
 fn hide() {
     let layer = util::hwnd_from(LAYER.load(Ordering::SeqCst));
-    if layer.is_invalid() {
+    if layer.is_invalid() || layer == desktop_window::desktop_hwnd() {
         return;
     }
     unsafe {

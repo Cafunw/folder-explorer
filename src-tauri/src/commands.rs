@@ -296,8 +296,14 @@ pub async fn load_state() -> R<PersistedState> {
 }
 
 #[tauri::command]
-pub async fn save_layout(layout: Value) -> R<()> {
-    blocking(move || store::save_layout(layout)).await
+pub async fn save_layout(window: tauri::WebviewWindow, layout: Value) -> R<()> {
+    let edited = (window.label() == "dialogs").then(|| layout.clone());
+    blocking(move || store::save_layout(layout)).await?;
+    if let Some(layout) = edited {
+        // a dialog of the native desktop: the desktop has its own copy
+        let _ = window.emit("layout-edited", serde_json::json!({ "layout": layout }));
+    }
+    Ok(())
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -305,7 +311,7 @@ struct SettingsChanged {
     settings: Value,
 }
 
-fn broadcast_settings(app: &AppHandle, settings: &Value) {
+pub(crate) fn broadcast_settings(app: &AppHandle, settings: &Value) {
     windows_mgr::apply_settings(app, settings);
     let _ = app.emit("settings-changed", SettingsChanged { settings: settings.clone() });
 }
