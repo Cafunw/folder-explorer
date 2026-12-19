@@ -1024,3 +1024,132 @@ fn actions_only_the_page_knows_are_passed_on() {
     }
     assert!(d.action("newgroup", None));
 }
+
+/// The desktop (with a group, a selected icon, a hovered one, two pages) and the open group, as pixels.
+/// `raw` = settings as they are saved.
+fn looks_like(raw: serde_json::Value) -> (Vec<u32>, Vec<u32>) {
+    let settings = super::settings::normalize_settings(&raw);
+    let items = ('a'..='l').map(|c| item(&format!("{c}.txt"), "file")).collect();
+    let mut d = Desk::new(grid::test_env((1280, 720), (1280, 680), 48), settings, model::empty_layout(), (1280, 720), 0, true);
+    d.apply_items(items, &[]);
+    d.fx.calm = true;
+    let g = grid::primary_grid(&d.grids).unwrap().monitor_id.clone();
+    let (mut l, f) = model::create_folder_at(&d.layout, &d.grids, &Placement::new(&g, 0, 3, 0), "Group", None, &["a.txt".into(), "b.txt".into()], 0);
+    l.placements.insert("l.txt".into(), Placement::new(&g, 1, 0, 0));
+    d.commit(l, None, &[]);
+    d.select(vec!["c.txt".into()]);
+    d.hover = Some("d.txt".into());
+    let icon = super::paint::Bitmap { w: 8, h: 8, px: vec![super::paint::rgba(230, 120, 40, 1.0); 64] };
+    let shoot = |d: &mut Desk, panel: bool| {
+        let mut px = Vec::new();
+        for _ in 0..2 {
+            d.settle();
+            if panel {
+                px = d.panel_frame(true).map(|mut f| f.canvas.pixels()).unwrap_or_default();
+            } else {
+                let mut c = Canvas::new(d.w, d.h).unwrap();
+                d.draw(&mut c);
+                px = c.pixels();
+            }
+            d.answer_icons(&icon);
+        }
+        px
+    };
+    let desktop = shoot(&mut d, false);
+    d.open_folder(&f);
+    let panel = shoot(&mut d, true);
+    (desktop, panel)
+}
+
+/// Every setting about looks must be seen here too: one that isn't read makes somebody's desktop change
+/// with an update (the icon plates did, in 0.3.8).
+#[test]
+fn every_setting_about_looks_shows() {
+    use serde_json::json;
+    let plain = looks_like(json!({}));
+    let on_desktop = [
+        json!({ "icons": { "shape": "circle" } }),
+        json!({ "theme": "light", "icons": { "shape": "circle" } }),
+        json!({ "labels": { "font": "Consolas" } }),
+        json!({ "labels": { "size": 15 } }),
+        json!({ "labels": { "weight": 700 } }),
+        json!({ "labels": { "color": "#ff0000" } }),
+        json!({ "labels": { "shadow": 0 } }),
+        json!({ "labels": { "hoverOnly": true } }),
+        json!({ "labels": { "showSize": true } }),
+        json!({ "groupBox": { "borderWidth": 3 } }),
+        json!({ "groupBox": { "borderWidth": 3, "borderColor": "#00ff00" } }),
+        json!({ "groupBox": { "borderWidth": 3, "borderOpacity": 1 } }),
+        json!({ "groupBox": { "shadow": 1 } }),
+        json!({ "groupBox": { "gradient": true } }),
+        json!({ "groupBox": { "glow": 1 } }),
+        json!({ "pageIndicator": { "style": "line" } }),
+        json!({ "pageIndicator": { "style": "numbers" } }),
+        json!({ "pageIndicator": { "position": "top" } }),
+        json!({ "selection": { "color": "#00ff00" } }),
+        json!({ "selection": { "style": "outline" } }),
+        json!({ "selection": { "style": "glow" } }),
+        json!({ "grid": { "iconScale": 1.5 } }),
+        json!({ "grid": { "autoSize": false, "iconSize": 64 } }),
+        json!({ "grid": { "autoSize": false, "cellWidth": 120 } }),
+        json!({ "grid": { "autoSize": false, "cellHeight": 130 } }),
+        json!({ "grid": { "labels": false } }),
+        json!({ "folders": { "preview": 2 } }),
+        json!({ "folders": { "radius": 0.5 } }),
+        json!({ "folders": { "defaultColor": "#ff0000" } }),
+        json!({ "transparency": { "folderTile": 0.9 } }),
+        json!({ "transparency": { "labelBg": 0.8 } }),
+        json!({ "transparency": { "iconOpacity": 0.5 } }),
+        json!({ "accent": "#ff00ff" }),
+        json!({ "behavior": { "showIcons": false } }),
+    ];
+    for s in on_desktop {
+        assert!(looks_like(s.clone()).0 != plain.0, "not seen on the desktop: {s}");
+    }
+    let circle = looks_like(json!({ "icons": { "shape": "circle" } })).0;
+    for s in [
+        json!({ "icons": { "shape": "square" } }),
+        json!({ "icons": { "shape": "squircle" } }),
+        json!({ "icons": { "shape": "teardrop" } }),
+        json!({ "icons": { "shape": "circle", "plateColor": "#00ff00" } }),
+        json!({ "icons": { "shape": "circle", "plateOpacity": 0.3 } }),
+        json!({ "icons": { "shape": "circle", "inset": 0.3 } }),
+    ] {
+        assert!(looks_like(s.clone()).0 != circle, "the plate looks the same: {s}");
+    }
+    for s in [
+        json!({ "folders": { "style": "android" } }),
+        json!({ "folders": { "panelColumns": 3 } }),
+        json!({ "transparency": { "panel": 1 } }),
+        json!({ "theme": "light" }),
+        json!({ "groupBox": { "borderWidth": 3 } }),
+        json!({ "groupBox": { "shadow": 1 } }),
+        json!({ "groupBox": { "gradient": true } }),
+        json!({ "groupBox": { "glow": 1 } }),
+        json!({ "icons": { "shape": "circle" } }),
+    ] {
+        assert!(looks_like(s.clone()).1 != plain.1, "not seen in the open group: {s}");
+    }
+}
+
+#[test]
+fn a_plate_has_its_corners_and_a_change_fetches_the_icons_again() {
+    use super::paint::{rgba, Bitmap};
+    let icon = Bitmap { w: 4, h: 4, px: vec![rgba(255, 0, 0, 1.0); 16] };
+    let b = icon.on_plate(40, 6, [0.5, 0.5, 0.14, 0.5], 0.25, rgba(0, 0, 255, 1.0));
+    let at = |x: i32, y: i32| b.px[(y * b.w + x) as usize];
+    assert_eq!((b.w, b.h), (52, 52));
+    assert_eq!((at(26, 26), at(26, 8)), (rgba(255, 0, 0, 1.0), rgba(0, 0, 255, 1.0)));
+    assert_eq!((at(7, 7), at(44, 7), at(7, 44)), (0, 0, 0)); // round
+    assert!(at(43, 43) == rgba(0, 0, 255, 1.0) && at(50, 26) == 0); // the pointed corner, and the space around it
+
+    let mut d = desk();
+    let before = d.icon_bust;
+    let mut s = d.settings.clone();
+    s.accent = "#112233".into();
+    d.set_settings(s.clone());
+    assert_eq!(d.icon_bust, before);
+    s.icons.shape = IconShape::Circle;
+    d.set_settings(s);
+    assert_eq!(d.icon_bust, before + 1);
+}

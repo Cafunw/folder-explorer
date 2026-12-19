@@ -259,6 +259,33 @@ impl Bitmap {
         Bitmap { w: self.w, h: self.h, px }
     }
 
+    /// The picture on a plate `px` large, `inset` (a fraction of it) inside its edge, with `pad` clear pixels
+    /// around it. `radii` = the corners as fractions: top left, top right, bottom right, bottom left.
+    pub fn on_plate(&self, px: i32, pad: i32, radii: [f64; 4], inset: f64, color: u32) -> Bitmap {
+        let side = px + pad * 2;
+        let mut out = Bitmap { w: side, h: side, px: vec![0; (side * side) as usize] };
+        let (r, half) = (RectF::new(pad as f64, pad as f64, px as f64, px as f64), side as f64 / 2.0);
+        for (i, d) in out.px.iter_mut().enumerate() {
+            let (x, y) = ((i as i32 % side) as f64 + 0.5, (i as i32 / side) as f64 + 0.5);
+            let corner = match (x < half, y < half) {
+                (true, true) => radii[0],
+                (false, true) => radii[1],
+                (false, false) => radii[2],
+                (true, false) => radii[3],
+            };
+            *d = scale(color, level(coverage(r, corner * r.w, x, y)));
+        }
+        let inner = ((px as f64 * (1.0 - 2.0 * inset)).round() as i32).max(1);
+        let (icon, at) = (self.fitted(inner, inner), pad + (px - inner) / 2);
+        for y in 0..inner {
+            for x in 0..inner {
+                let d = &mut out.px[((y + at) * side + x + at) as usize];
+                *d = over(*d, icon.px[(y * inner + x) as usize]);
+            }
+        }
+        out
+    }
+
     /// Adds a soft shadow below the picture: the result is `pad` larger on every side.
     pub fn with_shadow(&self, pad: i32, dy: i32, sigma: f64, alpha: f64) -> Bitmap {
         let (w, h) = (self.w + pad * 2, self.h + pad * 2);

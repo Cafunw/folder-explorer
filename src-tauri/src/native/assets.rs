@@ -112,6 +112,14 @@ impl Icons {
         changed
     }
 
+    /// What was asked for, as if the shell had answered with `raw` (tests share the real queue).
+    #[cfg(test)]
+    pub fn answer(&mut self, raw: &Bitmap, finish: impl Fn(&Bitmap, i32) -> Bitmap) {
+        for (key, s) in self.slots.iter_mut().filter(|(_, s)| s.picture.is_none()) {
+            s.picture = Some(finish(raw, key.px));
+        }
+    }
+
     /// Forgets the pictures `keep` doesn't want any more.
     pub fn retain(&mut self, keep: impl Fn(&Key) -> bool) {
         self.slots.retain(|k, _| keep(k));

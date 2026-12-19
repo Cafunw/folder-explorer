@@ -108,8 +108,22 @@ impl Look {
         c.text(&l.glyphs, x, y, px(self.theme.label_color.fade(opacity)));
     }
 
-    /// The picture of an icon `px` device pixels large, with its soft drop shadow around it.
+    /// An icon as it is drawn; a little one inside a group box (not of the `main` sizes) has no shadow and
+    /// no plate of its own.
+    pub fn finished(&self, raw: &Bitmap, px: i32, main: &[i32]) -> Bitmap {
+        if main.contains(&px) {
+            self.icon_picture(raw, px)
+        } else {
+            raw.fitted(px, px)
+        }
+    }
+
+    /// The picture of an icon `px` device pixels large, with its soft drop shadow around it or on its plate.
     pub fn icon_picture(&self, raw: &Bitmap, px: i32) -> Bitmap {
+        if let Some(plate) = self.theme.plate {
+            let t = &self.theme;
+            return raw.on_plate(px, self.px(ICON_PAD), t.plate_radius, t.plate_pad, self::px(plate));
+        }
         raw.fitted(px, px).with_shadow(self.px(ICON_PAD), self.px(2.0), 1.5 * self.k, 0.28)
     }
 }

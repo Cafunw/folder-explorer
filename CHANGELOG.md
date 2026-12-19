@@ -4,6 +4,10 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Fixed
+
+- In low memory mode the icons are drawn on their plates again (*Settings ▸ Icons*: circle, squircle, square, teardrop). 0.3.8 showed them without.
+
 ## [0.3.8] - 2026-12-19
 
 ### Added

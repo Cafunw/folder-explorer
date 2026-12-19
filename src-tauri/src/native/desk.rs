@@ -16,7 +16,7 @@ use super::live::Fx;
 use super::outside::Keys;
 use super::sizes::Sizes;
 use super::scene::{self, GroupBox, Label, Look, Mini, Picture, Pose};
-use super::settings::{group_tile, label_font, resolve_group_box, theme_of};
+use super::settings::{group_tile, label_font, resolve_group_box, theme_of, Theme};
 use super::smart;
 use super::sound::Sound;
 use super::text::{Align, Font};
@@ -338,7 +338,11 @@ impl Desk {
     }
 
     pub fn set_settings(&mut self, s: Settings) {
-        self.look = make_look(&s, self.env.scale_factor, self.system_dark);
+        let old = std::mem::replace(&mut self.look, make_look(&s, self.env.scale_factor, self.system_dark));
+        let plate = |t: &Theme| (t.plate, t.plate_radius, t.plate_pad);
+        if plate(&old.theme) != plate(&self.look.theme) {
+            self.icon_bust += 1; // the plate is part of the pictures
+        }
         self.grids = grid::compute_grids(&self.env, &s);
         self.settings = s;
         self.labels.clear();
@@ -866,10 +870,8 @@ impl Desk {
 
     /// Pictures arrived: show them.
     pub fn collect_icons(&mut self) {
-        let look = &self.look;
-        let main: Vec<i32> = self.grids.values().map(|g| look.px(g.icon_size)).collect();
-        // a little picture inside a group box has no shadow of its own
-        let changed = self.icons.collect(|raw, px| if main.contains(&px) { look.icon_picture(raw, px) } else { raw.fitted(px, px) });
+        let (look, main) = (&self.look, self.main_sizes());
+        let changed = self.icons.collect(|raw, px| look.finished(raw, px, &main));
         for key in changed {
             if self.panel.is_some() && !self.todo.contains(&Do::PanelChanged) {
                 self.todo.push(Do::PanelChanged);
@@ -880,6 +882,18 @@ impl Desk {
                 self.touch_id(&p);
             }
         }
+    }
+
+    /// Device pixels of the icons that aren't little ones inside a group box.
+    fn main_sizes(&self) -> Vec<i32> {
+        self.grids.values().map(|g| self.look.px(g.icon_size)).collect()
+    }
+
+    #[cfg(test)]
+    pub fn answer_icons(&mut self, raw: &super::paint::Bitmap) {
+        let (look, main) = (&self.look, self.main_sizes());
+        self.icons.answer(raw, |raw, px| look.finished(raw, px, &main));
+        self.touch_all();
     }
 
     pub fn icons_loading(&self) -> bool {
