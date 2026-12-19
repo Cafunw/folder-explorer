@@ -157,6 +157,7 @@ pub struct Desk {
     size_labels: HashMap<String, (String, Label)>,
     /// what files dragged in from another app are held over
     pub outside: Option<Target>,
+    #[cfg(not(test))]
     started: std::time::Instant,
     /// shortcuts by id|modified: what a drop on them does; None = asked, not known yet
     kinds: HashMap<String, Option<DropKind>>,
@@ -167,7 +168,8 @@ pub struct Desk {
     dirty: Vec<Area>,
     pub todo: Vec<Do>,
     system_dark: bool,
-    /// moves the clock in tests (ms)
+    /// The clock in tests (ms). It only moves when a test says so: on a slow machine real time would let
+    /// animations skip frames.
     #[cfg(test)]
     pub skew: i64,
     /// device px of the window
@@ -219,6 +221,7 @@ impl Desk {
             sizes: Sizes::default(),
             size_labels: HashMap::new(),
             outside: None,
+            #[cfg(not(test))]
             started: std::time::Instant::now(),
             kinds: HashMap::new(),
             look,
@@ -243,18 +246,18 @@ impl Desk {
     }
 
     pub fn now(&self) -> i64 {
-        let now = crate::util::now_ms() as i64;
         #[cfg(test)]
-        let now = now + self.skew;
-        now
+        return 1_800_000_000_000 + self.skew;
+        #[cfg(not(test))]
+        return crate::util::now_ms() as i64;
     }
 
     /// Milliseconds since the desk was made, for everything that moves.
     pub fn clock(&self) -> f64 {
-        let ms = self.started.elapsed().as_secs_f64() * 1000.0;
         #[cfg(test)]
-        let ms = ms + self.skew as f64;
-        ms
+        return self.skew as f64;
+        #[cfg(not(test))]
+        return self.started.elapsed().as_secs_f64() * 1000.0;
     }
 
     pub fn marquee_on(&self) -> bool {
