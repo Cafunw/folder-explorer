@@ -273,7 +273,7 @@ pub fn mirror_selection(paths: Vec<String>) -> Result<(), String> {
 
 /// Paths are parsing names of real desktop items, with the clicked item first.
 pub fn show_items(paths: Vec<String>, at: Option<POINT>) -> Result<&'static str, String> {
-    if paths.is_empty() { return Err(crate::lang::t("no icons selected for the menu", "menü için simge seçilmedi").into()); }
+    if paths.is_empty() { return Err(crate::lang::t("no icons selected for the menu", "menü için simge seçilmedi", "没有为菜单选中图标").into()); }
     let token = cancel_observer();
     util::run_sta(move || unsafe {
         let _lock = OPEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -281,7 +281,7 @@ pub fn show_items(paths: Vec<String>, at: Option<POINT>) -> Result<&'static str,
         let lv = desktop_window::find_listview().ok_or("Windows icon view not found")?;
         let (view, fv) = desktop_view()?;
         let (missing, position) = select_paths(&view, &fv, &paths, Some(&paths[0]))?;
-        if !missing.is_empty() { return Err(crate::lang::t("the selected icons weren't found on the Windows desktop", "seçilen simgeler Windows masaüstünde bulunamadı").into()); }
+        if !missing.is_empty() { return Err(crate::lang::t("the selected icons weren't found on the Windows desktop", "seçilen simgeler Windows masaüstünde bulunamadı", "在 Windows 桌面上找不到选中的图标").into()); }
         let position = position.ok_or("the clicked icon's position was not found")?;
         let mut spacing = POINT::default();
         let _ = fv.GetSpacing(&mut spacing);
@@ -309,6 +309,6 @@ pub fn show_items(paths: Vec<String>, at: Option<POINT>) -> Result<&'static str,
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        Err(crate::lang::t("couldn't open the Windows icon menu", "Windows simge menüsü açılamadı").into())
+        Err(crate::lang::t("couldn't open the Windows icon menu", "Windows simge menüsü açılamadı", "无法打开 Windows 图标菜单").into())
     })?
 }

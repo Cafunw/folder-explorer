@@ -184,7 +184,7 @@ export type WallpaperSpec = {
   dim: number; // 0..0.8
 };
 
-export type Language = "en" | "tr";
+export type Language = "en" | "tr" | "zh";
 
 /** Low memory mode now (native/pick.rs): "restart" = from the next start, others = why it isn't used. */
 export type LowRamStatus = "on" | "off" | "restart" | "crashed" | "wallpaper";

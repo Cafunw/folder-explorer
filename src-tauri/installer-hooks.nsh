@@ -35,7 +35,7 @@ Var FeStoredLanguage
 ; "Start with Windows" checkbox on the welcome page: this file is included before the template's
 ; pages, so these two defines go to its first page (the welcome page). After installing, the choice
 ; is handed to the app (`--start-with-windows on|off`, with the installer's language as
-; `--language en|tr`), which stores it like Settings ▸ Behavior does and creates or removes the
+; `--language en|tr|zh`), which stores it like Settings ▸ Behavior does and creates or removes the
 ; sign-in task or Startup shortcut. Skipped pages (silent / passive update) change nothing.
 Var StartWithWindowsBox
 Var StartWithWindows
@@ -47,6 +47,8 @@ Function StartWithWindowsShow
   ; picked at run time: a LangString would need the languages, which come after this file
   ${If} $LANGUAGE == 1055
     StrCpy $0 "Bilgisayar açılınca Folder Explorer'ı da başlat"
+  ${ElseIf} $LANGUAGE == 2052
+    StrCpy $0 "Windows 启动时同时启动 Folder Explorer"
   ${Else}
     StrCpy $0 "Start Folder Explorer when Windows starts"
   ${EndIf}
@@ -82,6 +84,8 @@ FunctionEnd
     ; the language picked for the installer becomes the app's
     ${If} $LANGUAGE == 1055
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --start-with-windows $StartWithWindows --language tr'
+    ${ElseIf} $LANGUAGE == 2052
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --start-with-windows $StartWithWindows --language zh'
     ${Else}
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --start-with-windows $StartWithWindows --language en'
     ${EndIf}

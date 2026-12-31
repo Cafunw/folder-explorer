@@ -218,6 +218,7 @@ fn normalize_pack(pack: Raw, language: Language) -> Option<IconPack> {
     let unnamed = match language {
         Language::En => "Icon pack",
         Language::Tr => "Simge paketi",
+        Language::Zh => "图标包",
     };
     (!map.is_empty()).then(|| IconPack { name: pack.at("name").string(unnamed), map })
 }

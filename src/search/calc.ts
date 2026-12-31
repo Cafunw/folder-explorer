@@ -30,16 +30,16 @@ export function tokenize(src: string): Tok[] | null {
       i++;
       continue;
     }
-    // English reads a comma followed by exactly three digits as a thousands separator
-    // ("1,000" = 1000, "12,500,000"); a comma in any other position still falls back to the
-    // decimal mark so decimals keep working. Turkish keeps the comma as its decimal mark.
-    const num = (lang === "en"
+    // English and Chinese read a comma followed by exactly three digits as a thousands
+    // separator ("1,000" = 1000, "12,500,000"); a comma in any other position still falls back
+    // to the decimal mark so decimals keep working. Turkish keeps the comma as its decimal mark.
+    const num = (lang !== "tr"
       ? /^(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+,\d+|\d+(?:\.\d+)?|\.\d+)/
       : /^(?:\d+(?:[.,]\d+)?|[.,]\d+)/
     ).exec(src.slice(i));
     if (num) {
       const raw = num[0];
-      const grouped = lang === "en" && /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(raw);
+      const grouped = lang !== "tr" && /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(raw);
       out.push({ t: "num", v: Number(grouped ? raw.replace(/,/g, "") : raw.replace(",", ".")) });
       i += raw.length;
       continue;

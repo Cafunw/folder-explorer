@@ -193,7 +193,7 @@ fn background(f: impl FnOnce() + Send + 'static) {
 
 fn failed(d: &mut Desk) {
     d.sound(Sound::Error);
-    d.toast("That didn't work", "İşlem yapılamadı");
+    d.toast("That didn't work", "İşlem yapılamadı", "操作失败");
 }
 
 /// Shell work on a thread of its own; a message when it fails.
@@ -304,7 +304,7 @@ fn run(d: Do) {
             run(Do::Dialog { kind: "unlock", id });
         }
         Do::Unlock(id) => background(move || {
-            if hello::verify(t("Open the locked group", "Kilitli grubu aç").into()).unwrap_or(false) {
+            if hello::verify(t("Open the locked group", "Kilitli grubu aç", "打开已锁定的分组").into()).unwrap_or(false) {
                 call(move |d| d.was_unlocked(&id));
             }
         }),
@@ -362,7 +362,7 @@ fn run(d: Do) {
             Ok(())
         }),
         Do::DeleteGroup { id, name, paths } => try_background(move || {
-            let text = t("Delete this group and move its files to the Recycle Bin?", "Bu grup silinsin ve dosyaları Geri Dönüşüm Kutusu'na taşınsın mı?");
+            let text = t("Delete this group and move its files to the Recycle Bin?", "Bu grup silinsin ve dosyaları Geri Dönüşüm Kutusu'na taşınsın mı?", "删除这个分组，并把里面的文件移到回收站？");
             let text = HSTRING::from(format!("{name}\n\n{text}"));
             let sure = unsafe { MessageBoxW(Some(desktop_window::desktop_hwnd()), &text, w!("Folder Explorer"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) };
             if sure == IDYES && (paths.is_empty() || shell::recycle(paths.clone(), false)?) {
@@ -371,7 +371,7 @@ fn run(d: Do) {
             Ok(())
         }),
         Do::AskRecycle { id, name, path } => try_background(move || {
-            let text = HSTRING::from(format!("{name}\n\n{}", t("Move to the Recycle Bin?", "Geri Dönüşüm Kutusu'na taşınsın mı?")));
+            let text = HSTRING::from(format!("{name}\n\n{}", t("Move to the Recycle Bin?", "Geri Dönüşüm Kutusu'na taşınsın mı?", "移到回收站？")));
             let sure = unsafe { MessageBoxW(Some(desktop_window::desktop_hwnd()), &text, w!("Folder Explorer"), MB_YESNO | MB_ICONQUESTION) };
             if sure == IDYES && shell::recycle(vec![path.clone()], false)? {
                 call(move |d| d.deleted(&[id], Some(FileOp::Recycle(vec![path]))));
@@ -382,7 +382,7 @@ fn run(d: Do) {
             if shell::recycle(paths, false)? {
                 call(|d| {
                     d.sound(Sound::Delete);
-                    d.toast("Moved to the Recycle Bin", "Geri Dönüşüm Kutusu'na taşındı");
+                    d.toast("Moved to the Recycle Bin", "Geri Dönüşüm Kutusu'na taşındı", "已移到回收站");
                 });
             }
             Ok(())
@@ -703,7 +703,7 @@ pub fn start(hwnd: HWND) -> Result<(), String> {
 }
 
 fn build(layout: &Value, raw: &Value, env: env::Environment, size: (i32, i32), notify: isize, items: Vec<DesktopItem>) -> Desk {
-    let layout = model::normalize_layout(layout, t("Group", "Grup"));
+    let layout = model::normalize_layout(layout, t("Group", "Grup", "分组"));
     let mut d = Desk::new(env, settings::normalize_settings(raw), layout, size, notify, system_dark());
     if !d.layout.imported_from_windows {
         let w = desktop_window::get_windows_layout();
@@ -767,7 +767,7 @@ fn listen() {
     });
     app.listen_any("update-available", |e| {
         let version = json(e.payload())["version"].as_str().unwrap_or_default().to_string();
-        let text = t("is available. Click to install it.", "hazır. Yüklemek için tıkla.");
+        let text = t("is available. Click to install it.", "hazır. Yüklemek için tıkla.", "已可用。点击安装。");
         call(move |d| d.todo.push(Do::Notice(format!("Folder Explorer {version} {text}"))));
     });
     let keys = |p: &Value| Keys { ctrl: p["ctrl"] == true, shift: p["shift"] == true };
@@ -796,7 +796,7 @@ fn listen() {
     });
     // a dialog (DialogHost.tsx) changed the layout, or let the user into a locked group
     app.listen_any("layout-edited", |e| {
-        let l = model::normalize_layout(&json(e.payload())["layout"], t("Group", "Grup"));
+        let l = model::normalize_layout(&json(e.payload())["layout"], t("Group", "Grup", "分组"));
         call(move |d| d.commit(l, None, &[]));
     });
     app.listen_any("group-unlocked", |e| {
@@ -804,7 +804,7 @@ fn listen() {
         call(move |d| d.was_unlocked(&id));
     });
     app.listen_any("layout-replaced", |e| {
-        let l = model::normalize_layout(&json(e.payload())["layout"], t("Group", "Grup"));
+        let l = model::normalize_layout(&json(e.payload())["layout"], t("Group", "Grup", "分组"));
         call(move |d| d.commit(l, None, &[]));
         refresh(Vec::new());
     });
@@ -908,11 +908,11 @@ unsafe fn input_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, in_panel: 
 
 /// The notice of a new version was clicked.
 fn install_update() {
-    call(|d| d.toast("Downloading the update; Folder Explorer restarts by itself", "Güncelleme indiriliyor; Folder Explorer kendiliğinden yeniden açılır"));
+    call(|d| d.toast("Downloading the update; Folder Explorer restarts by itself", "Güncelleme indiriliyor; Folder Explorer kendiliğinden yeniden açılır", "正在下载更新；Folder Explorer 将自动重启"));
     background(|| {
         let done = util::app().map(|app| tauri::async_runtime::block_on(crate::update::install(app)));
         if !matches!(done, Some(Ok(()))) {
-            call(|d| d.toast("Couldn't get the update. Try again later", "Güncelleme alınamadı. Daha sonra yeniden dene"));
+            call(|d| d.toast("Couldn't get the update. Try again later", "Güncelleme alınamadı. Daha sonra yeniden dene", "无法获取更新。请稍后重试"));
         }
     });
 }
@@ -989,7 +989,7 @@ unsafe fn timer(hwnd: HWND, id: usize) {
                 background(move || {
                     match store::save_layout(l) {
                         Ok(()) => pick::saved(&Value::Null),
-                        Err(_) => call(|d| d.toast("Couldn't save the layout", "Düzen kaydedilemedi")),
+                        Err(_) => call(|d| d.toast("Couldn't save the layout", "Düzen kaydedilemedi", "无法保存布局")),
                     }
                 });
             }

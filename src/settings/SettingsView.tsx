@@ -205,6 +205,7 @@ function Appearance({ s, update }: SecProps) {
             options={[
               { v: "en", label: "English" },
               { v: "tr", label: "Türkçe" },
+              { v: "zh", label: "简体中文" },
             ]}
             onChange={(v) => update((c) => ({ ...c, language: v }))}
           />

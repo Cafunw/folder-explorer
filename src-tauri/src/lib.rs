@@ -52,7 +52,7 @@ pub fn show_icons() {
     std::thread::sleep(std::time::Duration::from_millis(300));
 }
 
-/// `folder-explorer.exe --start-with-windows on|off [--language en|tr]` (installer): stores
+/// `folder-explorer.exe --start-with-windows on|off [--language en|tr|zh]` (installer): stores
 /// `behavior.startWithWindows` like Settings ▸ Behavior does, makes the Startup shortcut match, and
 /// takes the installer's language as the UI language.
 pub fn set_start_with_windows(on: bool, language: Option<&str>) {
@@ -64,7 +64,7 @@ pub fn set_start_with_windows(on: bool, language: Option<&str>) {
         s["behavior"] = serde_json::json!({});
     }
     s["behavior"]["startWithWindows"] = serde_json::Value::Bool(on);
-    if let Some(l @ ("en" | "tr")) = language {
+    if let Some(l @ ("en" | "tr" | "zh")) = language {
         s["language"] = l.into();
     }
     let _ = store::save_settings(s);

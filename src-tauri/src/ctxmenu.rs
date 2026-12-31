@@ -198,7 +198,7 @@ unsafe fn ui_object<T: Interface>(paths: &[String], hwnd: HWND) -> Result<T, Str
     let pidls: Vec<(String, shell::Pidl)> =
         paths.iter().filter_map(|p| shell::parse_pidl(p).ok().map(|pidl| (p.clone(), pidl))).collect();
     let Some((first_path, first)) = pidls.first() else {
-        return Err(crate::lang::t("item not found", "öğe bulunamadı").into());
+        return Err(crate::lang::t("item not found", "öğe bulunamadı", "找不到项目").into());
     };
     let mut last: *mut ITEMIDLIST = std::ptr::null_mut();
     let folder: IShellFolder = SHBindToParent(first.0, Some(&mut last)).map_err(|e| e.message())?;

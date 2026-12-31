@@ -237,7 +237,7 @@ pub fn clipboard_files(paths: Vec<String>, cut: bool) -> Result<(), String> {
             .filter_map(|p| parse_pidl(p).ok().map(|pidl| (p.clone(), pidl)))
             .collect();
         let Some((first_path, first)) = pidls.first() else {
-            return Err(crate::lang::t("item not found", "öğe bulunamadı").to_string());
+            return Err(crate::lang::t("item not found", "öğe bulunamadı", "找不到项目").to_string());
         };
         let mut last: *mut ITEMIDLIST = std::ptr::null_mut();
         let folder: IShellFolder = SHBindToParent(first.0, Some(&mut last)).map_err(|e| e.message())?;
@@ -301,7 +301,7 @@ pub fn show_properties(path: String) -> Result<(), String> {
         if ok.as_bool() {
             Ok(())
         } else {
-            Err(crate::lang::t("couldn't open Properties", "özellikler açılamadı").into())
+            Err(crate::lang::t("couldn't open Properties", "özellikler açılamadı", "无法打开“属性”").into())
         }
     }
 }
@@ -326,7 +326,7 @@ fn perform(op: &IFileOperation) -> Result<(), String> {
     unsafe {
         op.PerformOperations().map_err(|e| e.message())?;
         if op.GetAnyOperationsAborted().map(|b| b.as_bool()).unwrap_or(false) {
-            return Err(crate::lang::t("the operation was cancelled", "işlem iptal edildi").into());
+            return Err(crate::lang::t("the operation was cancelled", "işlem iptal edildi", "操作已取消").into());
         }
     }
     Ok(())
@@ -458,10 +458,10 @@ pub fn rename_item(path: String, new_name: String, exact: bool) -> Result<String
     let path = fs_norm(&path);
     let new_name = new_name.trim().trim_end_matches(['.', ' ']).to_string();
     if invalid_name(&new_name) {
-        return Err(crate::lang::t("A file name can't contain any of these characters: \\ / : * ? \" < > |", "Dosya adı şu karakterleri içeremez: \\ / : * ? \" < > |").into());
+        return Err(crate::lang::t("A file name can't contain any of these characters: \\ / : * ? \" < > |", "Dosya adı şu karakterleri içeremez: \\ / : * ? \" < > |", "文件名不能包含以下任何字符：\\ / : * ? \" < > |").into());
     }
     if path.starts_with("::") {
-        return Err(crate::lang::t("system items can't be renamed", "sistem öğeleri yeniden adlandırılamaz").into());
+        return Err(crate::lang::t("system items can't be renamed", "sistem öğeleri yeniden adlandırılamaz", "系统项目不能重命名").into());
     }
     util::run_sta(move || unsafe {
         let p = Path::new(&path);
@@ -781,7 +781,7 @@ fn effect_name(effect: DROPEFFECT) -> String {
 unsafe fn files_data_object(paths: &[String]) -> Result<IDataObject, String> {
     let pidls: Vec<Pidl> = paths.iter().filter_map(|p| parse_pidl(p).ok()).collect();
     if pidls.is_empty() {
-        return Err(crate::lang::t("item not found", "öğe bulunamadı").into());
+        return Err(crate::lang::t("item not found", "öğe bulunamadı", "找不到项目").into());
     }
     let ptrs: Vec<*const ITEMIDLIST> = pidls.iter().map(|p| p.0 as *const _).collect();
     let array = SHCreateShellItemArrayFromIDLists(&ptrs).map_err(|e| e.message())?;
@@ -962,7 +962,7 @@ pub fn create_shortcut_in(dir: String, parsing_name: String, name: String) -> Re
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| e.message())?;
         link.SetIDList(pidl.0).map_err(|e| e.message())?;
         let pf: IPersistFile = link.cast().map_err(|e| e.message())?;
-        let path = unique_path(&dir, &sanitize_name(&name, crate::lang::t("Shortcut", "Kısayol")), ".lnk");
+        let path = unique_path(&dir, &sanitize_name(&name, crate::lang::t("Shortcut", "Kısayol", "快捷方式")), ".lnk");
         pf.Save(&HSTRING::from(path.as_str()), true).map_err(|e| e.message())?;
         Ok(path)
     })?
@@ -975,16 +975,16 @@ pub fn create_url_shortcut(url: String, name: String) -> Result<String, String> 
 pub fn create_url_shortcut_in(dir: &str, url: String, name: String) -> Result<String, String> {
     let url = url.trim().to_string();
     if url.is_empty() {
-        return Err(crate::lang::t("the address is empty", "adres boş").into());
+        return Err(crate::lang::t("the address is empty", "adres boş", "地址为空").into());
     }
     let url = if url.contains("://") { url } else { format!("https://{url}") };
     let fallback = url
         .split("://")
         .nth(1)
         .and_then(|r| r.split('/').next())
-        .unwrap_or("Web sitesi")
+        .unwrap_or_else(|| crate::lang::t("Website", "Web sitesi", "网站"))
         .to_string();
-    let base = sanitize_name(if name.trim().is_empty() { &fallback } else { &name }, "Web sitesi");
+    let base = sanitize_name(if name.trim().is_empty() { &fallback } else { &name }, crate::lang::t("Website", "Web sitesi", "网站"));
     let path = unique_path(dir, &base, ".url");
     let content = format!("[InternetShortcut]\r\nURL={url}\r\n");
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
@@ -1140,7 +1140,7 @@ fn remote_path(path: &str) -> bool {
 /// folders and network paths are left out.
 pub fn list_recent(limit: usize) -> Result<Vec<RecentFile>, String> {
     use windows::Win32::UI::Shell::FOLDERID_Recent;
-    let dir = util::known_folder(&FOLDERID_Recent).ok_or(crate::lang::t("the Recent folder was not found", "Son kullanılanlar klasörü bulunamadı"))?;
+    let dir = util::known_folder(&FOLDERID_Recent).ok_or(crate::lang::t("the Recent folder was not found", "Son kullanılanlar klasörü bulunamadı", "找不到“最近使用”文件夹"))?;
     let mut links: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
         .flatten()

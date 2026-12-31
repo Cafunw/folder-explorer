@@ -110,7 +110,7 @@ impl Desk {
             return;
         }
         if self.settings.behavior.lock_layout {
-            self.toast("The layout is locked", "Düzen kilitli");
+            self.toast("The layout is locked", "Düzen kilitli", "布局已锁定");
             return self.sound(Sound::Error);
         }
         self.wake();
@@ -283,7 +283,7 @@ impl Desk {
         let k = self.look.k;
         let font = |weight| Font::new("Segoe UI Variable Text", 12.5 * k, weight, 18.0 * k);
         let line = |s: &str, weight| text::render(s, &font(weight), 600.0 * k, 1, Align::Center);
-        (line(t("Drag icons · remove with − / ×", "Simgeleri sürükle · − / × ile kaldır"), 400), line(t("Done", "Bitti"), 600))
+        (line(t("Drag icons · remove with − / ×", "Simgeleri sürükle · − / × ile kaldır", "拖动图标 · 用 − / × 移除"), 400), line(t("Done", "Bitti", "完成"), 600))
     }
 
     /// The pill at the top of a monitor and the button in it (CSS px).

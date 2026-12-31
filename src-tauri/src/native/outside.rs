@@ -99,7 +99,7 @@ impl Desk {
                 self.todo.push(Do::DropOnApp { id, app, paths });
             }
             Target::Into(f) => match self.layout.folders.get(&f).map(|f| (f.kind, f.source.clone())) {
-                Some((Some(GroupKind::Frequent), _)) => self.toast("Nothing can be dropped into this group", "Bu gruba bir şey bırakılamaz"),
+                Some((Some(GroupKind::Frequent), _)) => self.toast("Nothing can be dropped into this group", "Bu gruba bir şey bırakılamaz", "不能把任何东西放到这个分组里"),
                 Some((Some(GroupKind::Live), Some(dir))) => self.todo.push(Do::DropIntoDir { paths, dir, keys }),
                 _ => self.todo.push(Do::Import { paths, target: Target::Into(f) }),
             },
@@ -136,7 +136,7 @@ impl Desk {
                 None
             }
             Target::Merge(with) => {
-                let name = t("New group", "Yeni grup");
+                let name = t("New group", "Yeni grup", "新建分组");
                 let color = self.settings.folders.default_color.clone();
                 let made = model::merge_into_new_folder(&next, &with, &known, name, color.as_deref(), now).or_else(|| {
                     // only new files: the target alone becomes a group first
@@ -175,14 +175,14 @@ impl Desk {
     /// Files went into a real folder: moved ones (from, to) can be undone.
     pub fn outside_moved(&mut self, moves: Vec<(String, String)>, copied: bool) {
         if moves.is_empty() {
-            return if copied { self.toast("Copied", "Kopyalandı") } else { self.toast("That didn't work", "İşlem yapılamadı") };
+            return if copied { self.toast("Copied", "Kopyalandı", "已复制") } else { self.toast("That didn't work", "İşlem yapılamadı", "操作失败") };
         }
         // icons of our desktop that went with them leave the layout in the same step
         let gone: Vec<String> = moves.iter().map(|m| m.0.to_lowercase()).filter(|id| self.item(id).is_some()).collect();
         let next = model::remove_ids(&self.layout, &gone);
         self.commit(next, Some(FileOp::Move(moves)), &[]);
         self.sound(Sound::Drop);
-        self.toast("Moved. Ctrl+Z brings it back.", "Taşındı. Ctrl+Z geri getirir.");
+        self.toast("Moved. Ctrl+Z brings it back.", "Taşındı. Ctrl+Z geri getirir.", "已移动。Ctrl+Z 可以恢复。");
     }
 }
 

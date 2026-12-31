@@ -13,7 +13,7 @@ use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST
 
 /// The entry in Explorer's native New submenu, including the desktop background menu.
 pub fn menu_text() -> &'static str {
-    crate::lang::t("New group", "Yeni grup oluştur")
+    crate::lang::t("New group", "Yeni grup oluştur", "新建分组")
 }
 const PROGID: &str = "FolderExplorer.Group";
 
