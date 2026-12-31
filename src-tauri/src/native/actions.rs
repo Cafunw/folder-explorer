@@ -25,15 +25,15 @@ pub fn heading_menu(h: &Heading) -> Vec<OwnItem> {
     let choice = |id: &str, text: &str, on: bool| OwnItem { radio: true, checked: on, ..entry(id, text) };
     let (title, centred) = (h.style == HeadingStyle::Title, h.align == HeadingAlign::Center);
     let mut menu = vec![
-        entry("edit", t("Edit", "Düzenle")),
-        OwnItem { items: vec![choice("left", t("Left", "Sol"), !centred), choice("center", t("Center", "Orta"), centred)], ..entry("align", t("Align", "Hizala")) },
-        OwnItem { items: vec![choice("title", t("Heading", "Başlık"), title), choice("divider", t("Divider", "Ayraç"), !title)], ..entry("style", t("Style", "Biçim")) },
+        entry("edit", t("Edit", "Düzenle", "编辑")),
+        OwnItem { items: vec![choice("left", t("Left", "Sol", "左"), !centred), choice("center", t("Center", "Orta", "居中"), centred)], ..entry("align", t("Align", "Hizala", "对齐")) },
+        OwnItem { items: vec![choice("title", t("Heading", "Başlık", "标题"), title), choice("divider", t("Divider", "Ayraç", "分隔线"), !title)], ..entry("style", t("Style", "Biçim", "样式")) },
     ];
     if title {
-        menu.push(OwnItem { checked: h.underline == Some(true), ..entry("underline", t("Underline", "Altı çizili")) });
+        menu.push(OwnItem { checked: h.underline == Some(true), ..entry("underline", t("Underline", "Altı çizili", "下划线")) });
     }
     menu.push(OwnItem { sep: true, ..Default::default() });
-    menu.push(entry("delete", t("Delete", "Sil")));
+    menu.push(entry("delete", t("Delete", "Sil", "删除")));
     menu
 }
 
@@ -41,15 +41,15 @@ pub fn heading_menu(h: &Heading) -> Vec<OwnItem> {
 pub fn group_menu(fence: bool, collapsed: bool) -> Vec<OwnItem> {
     vec![
         match (fence, collapsed) {
-            (false, _) => entry("open", t("Open", "Aç")),
-            (true, true) => entry("collapse", t("Expand", "Genişlet")),
-            (true, false) => entry("collapse", t("Collapse", "Daralt")),
+            (false, _) => entry("open", t("Open", "Aç", "打开")),
+            (true, true) => entry("collapse", t("Expand", "Genişlet", "展开")),
+            (true, false) => entry("collapse", t("Collapse", "Daralt", "折叠")),
         },
-        entry("rename", t("Rename", "Yeniden adlandır")),
-        entry("settings", t("Customize…", "Özelleştir…")),
+        entry("rename", t("Rename", "Yeniden adlandır", "重命名")),
+        entry("settings", t("Customize…", "Özelleştir…", "自定义…")),
         OwnItem { sep: true, ..Default::default() },
-        entry("dissolve", if fence { t("Dissolve fence", "Kutuyu dağıt") } else { t("Ungroup", "Grubu dağıt") }),
-        entry("delete", t("Delete with its contents", "İçindekilerle birlikte sil")),
+        entry("dissolve", if fence { t("Dissolve fence", "Kutuyu dağıt", "解散围栏") } else { t("Ungroup", "Grubu dağıt", "取消分组") }),
+        entry("delete", t("Delete with its contents", "İçindekilerle birlikte sil", "连同内容一起删除")),
     ]
 }
 
@@ -374,7 +374,7 @@ impl Desk {
             "newgroup" | "new-group" => self.new_group(cell),
             "newfence" => {
                 let at = cell.clone().unwrap_or_else(|| self.free_cell(model::DEFAULT_FENCE_SIZE));
-                let (l, id) = blocks::create_fence_at(&self.layout, &self.grids, &at, t("New fence", "Yeni kutu"), self.settings.folders.default_color.as_deref());
+                let (l, id) = blocks::create_fence_at(&self.layout, &self.grids, &at, t("New fence", "Yeni kutu", "新建围栏"), self.settings.folders.default_color.as_deref());
                 self.commit(l, None, &[]);
                 self.select(vec![id.clone()]);
                 if cell.is_some() {
@@ -453,7 +453,7 @@ impl Desk {
     pub fn new_group(&mut self, cell: Option<Placement>) {
         let at = cell.unwrap_or_else(|| self.free_cell((1, 1)));
         let color = self.settings.folders.default_color.clone();
-        let (l, id) = model::create_folder_at(&self.layout, &self.grids, model::FolderSpot::Cell(&at), t("New group", "Yeni grup"), color.as_deref(), &[], self.now());
+        let (l, id) = model::create_folder_at(&self.layout, &self.grids, model::FolderSpot::Cell(&at), t("New group", "Yeni grup", "新建分组"), color.as_deref(), &[], self.now());
         self.commit(l, None, &[]);
         self.open_folder(&id);
         self.start_rename(&id);
@@ -502,7 +502,7 @@ impl Desk {
         let next = model::remove_deep(&self.layout, &[id.to_string()]);
         let op = (!paths.is_empty()).then_some(super::history::FileOp::Recycle(paths));
         self.commit(next, op, &[]);
-        self.toast("Deleted. Ctrl+Z brings it back.", "Silindi. Ctrl+Z geri getirir.");
+        self.toast("Deleted. Ctrl+Z brings it back.", "Silindi. Ctrl+Z geri getirir.", "已删除。Ctrl+Z 可以恢复。");
     }
 
     pub fn is_fence(&self, id: &str) -> bool {

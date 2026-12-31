@@ -43,12 +43,13 @@ fn part_of(i: &DesktopItem) -> Option<Part> {
 }
 
 /// "512 bytes", "12.4 MB" (1024-based, like Explorer), with the language's decimal sign.
-pub fn format_bytes(n: u64, turkish: bool) -> String {
+pub fn format_bytes(n: u64, language: Language) -> String {
     if n < 1024 {
-        return match (turkish, n) {
-            (true, _) => format!("{n} bayt"),
-            (false, 1) => "1 byte".into(),
-            (false, _) => format!("{n} bytes"),
+        return match (language, n) {
+            (Language::Tr, _) => format!("{n} bayt"),
+            (Language::Zh, _) => format!("{n} 字节"),
+            (Language::En, 1) => "1 byte".into(),
+            (Language::En, _) => format!("{n} bytes"),
         };
     }
     let (mut v, mut i) = (n as f64 / 1024.0, 0);
@@ -59,10 +60,10 @@ pub fn format_bytes(n: u64, turkish: bool) -> String {
     let tenths = (v * 10.0).round() as u64;
     let (whole, rest) = (tenths / 10, tenths % 10);
     let unit = ["KB", "MB", "GB", "TB"][i];
-    match (rest, turkish) {
+    match (rest, language) {
         (0, _) => format!("{whole} {unit}"),
-        (_, true) => format!("{whole},{rest} {unit}"),
-        (_, false) => format!("{whole}.{rest} {unit}"),
+        (_, Language::Tr) => format!("{whole},{rest} {unit}"),
+        _ => format!("{whole}.{rest} {unit}"),
     }
 }
 
@@ -130,8 +131,8 @@ impl Desk {
         if waiting {
             return Some("…".into());
         }
-        let turkish = self.settings.language == Language::Tr;
-        (known > 0 || parts.is_empty()).then(|| format_bytes(total, turkish))
+        let language = self.settings.language;
+        (known > 0 || parts.is_empty()).then(|| format_bytes(total, language))
     }
 
     pub fn folder_summed(&mut self, path: &str, stamp: u64, bytes: Option<u64>) {
@@ -152,16 +153,23 @@ mod tests {
 
     #[test]
     fn bytes_read_like_in_explorer() {
-        for (n, tr, en) in [
-            (0, "0 bayt", "0 bytes"),
-            (1, "1 bayt", "1 byte"),
-            (1023, "1023 bayt", "1023 bytes"),
-            (1024, "1 KB", "1 KB"),
-            (1536, "1,5 KB", "1.5 KB"),
-            (13_002_342, "12,4 MB", "12.4 MB"),
-            (1_610_612_736, "1,5 GB", "1.5 GB"),
+        for (n, tr, en, zh) in [
+            (0, "0 bayt", "0 bytes", "0 字节"),
+            (1, "1 bayt", "1 byte", "1 字节"),
+            (1023, "1023 bayt", "1023 bytes", "1023 字节"),
+            (1024, "1 KB", "1 KB", "1 KB"),
+            (1536, "1,5 KB", "1.5 KB", "1.5 KB"),
+            (13_002_342, "12,4 MB", "12.4 MB", "12.4 MB"),
+            (1_610_612_736, "1,5 GB", "1.5 GB", "1.5 GB"),
         ] {
-            assert_eq!((format_bytes(n, true).as_str(), format_bytes(n, false).as_str()), (tr, en));
+            assert_eq!(
+                (
+                    format_bytes(n, Language::Tr).as_str(),
+                    format_bytes(n, Language::En).as_str(),
+                    format_bytes(n, Language::Zh).as_str()
+                ),
+                (tr, en, zh)
+            );
         }
     }
 }

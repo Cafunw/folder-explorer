@@ -1,6 +1,8 @@
-// All UI strings. Keep every user-visible text here: Turkish below, English in i18n.en.ts (same keys).
+// All UI strings. Keep every user-visible text here: Turkish below, English in i18n.en.ts
+// and Simplified Chinese in i18n.zh.ts (same keys).
 
 import { en } from "./i18n.en";
+import { zh } from "./i18n.zh";
 import type { Language } from "./types";
 
 const tr = {
@@ -687,9 +689,9 @@ export let t: Dict = en;
 
 export function setLanguage(lang: Language) {
   current = lang;
-  t = lang === "tr" ? tr : en;
+  t = lang === "tr" ? tr : lang === "zh" ? zh : en;
 }
 
 export const language = () => current;
 /** BCP 47 tag for Intl and toLocale* calls. */
-export const locale = () => (current === "tr" ? "tr-TR" : "en-US");
+export const locale = () => (current === "tr" ? "tr-TR" : current === "zh" ? "zh-CN" : "en-US");

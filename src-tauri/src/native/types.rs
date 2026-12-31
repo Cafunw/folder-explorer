@@ -283,7 +283,7 @@ lowercase_enum! {
     IndicatorPosition { Bottom, Top, Left, Right }
     SelectionStyle { Fill, Outline, Glow }
     BatteryMode { Auto, Always, Off }
-    Language { En, Tr }
+    Language { En, Tr, Zh }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

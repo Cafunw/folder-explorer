@@ -130,15 +130,15 @@ impl Desk {
     pub fn empty_text(&self, c: &Content) -> &'static str {
         let Some(f) = self.layout.folders.get(&c.grid) else { return "" };
         match f.kind {
-            Some(GroupKind::Frequent) => t("You haven't opened anything yet.\nItems you open show up here.", "Henüz bir şey açmadın.\nAçtığın öğeler burada görünür."),
+            Some(GroupKind::Frequent) => t("You haven't opened anything yet.\nItems you open show up here.", "Henüz bir şey açmadın.\nAçtığın öğeler burada görünür.", "你还没有打开过任何东西。\n打开过的项目会显示在这里。"),
             Some(GroupKind::Live) => match f.source.as_deref().map(|s| self.dirs.get(&dir_key(s))) {
-                None => t("Choose a folder for this group first", "Önce bu gruba bir klasör seç"),
-                Some(Some(d)) if d.failed => t("Folder not found", "Klasör bulunamadı"),
-                Some(Some(d)) if d.loaded => t("This folder is empty", "Bu klasör boş"),
-                _ => t("Loading…", "Yükleniyor…"),
+                None => t("Choose a folder for this group first", "Önce bu gruba bir klasör seç", "请先为这个分组选择一个文件夹"),
+                Some(Some(d)) if d.failed => t("Folder not found", "Klasör bulunamadı", "找不到文件夹"),
+                Some(Some(d)) if d.loaded => t("This folder is empty", "Bu klasör boş", "这个文件夹是空的"),
+                _ => t("Loading…", "Yükleniyor…", "正在加载…"),
             },
-            _ if !c.tabs.is_empty() => t("This tab is empty.\nDrag icons here or onto the tab's name.", "Bu sekme boş.\nSimgeleri buraya ya da sekmenin adına sürükle."),
-            _ => t("This group is empty.\nDrag icons here.", "Bu grup boş.\nSimgeleri buraya sürükle."),
+            _ if !c.tabs.is_empty() => t("This tab is empty.\nDrag icons here or onto the tab's name.", "Bu sekme boş.\nSimgeleri buraya ya da sekmenin adına sürükle.", "这个标签页是空的。\n把图标拖到这里或标签页名称上。"),
+            _ => t("This group is empty.\nDrag icons here.", "Bu grup boş.\nSimgeleri buraya sürükle.", "这个分组是空的。\n把图标拖到这里。"),
         }
     }
 
@@ -264,7 +264,7 @@ impl Desk {
     pub fn add_tab(&mut self) {
         let Some(owner) = self.panel_folder().map(str::to_string) else { return };
         let spot = FolderSpot::Folder { folder_id: &owner, index: None };
-        let (l, id) = model::create_folder_at(&self.layout, &self.grids, spot, t("New tab", "Yeni sekme"), None, &[], self.now());
+        let (l, id) = model::create_folder_at(&self.layout, &self.grids, spot, t("New tab", "Yeni sekme", "新建标签页"), None, &[], self.now());
         let l = smart::set_active_tab(&l, &owner, &id).unwrap_or(l);
         self.commit(l, None, &[]);
         self.start_rename(&id);
@@ -276,7 +276,7 @@ impl Desk {
             Some(f) => self.name_of(f),
             None => {
                 debug_assert_eq!(tab.id, GENERAL_TAB);
-                t("General", "Genel")
+                t("General", "Genel", "通用")
             }
         }
     }
@@ -289,7 +289,7 @@ impl Desk {
         if stale.is_empty() {
             return;
         }
-        let name = t("Archive", "Arşiv");
+        let name = t("Archive", "Arşiv", "归档");
         let parent = model::parent_map(&self.layout).get(id).map(|p| p.to_string());
         let (mut next, archive) = match kinds::archive_group(&self.layout, id, parent.as_deref(), name) {
             Some(a) => (self.layout.clone(), a),
@@ -315,10 +315,11 @@ impl Desk {
         }
         self.commit(next, None, &[]);
         let n = stale.len();
-        self.todo.push(Do::Toast(if crate::lang::t("en", "tr") == "tr" {
-            format!("{n} öğe Arşiv grubuna taşındı. Ctrl+Z geri getirir.")
-        } else {
-            format!("{n} {} moved to the Archive group. Ctrl+Z brings it back.", if n == 1 { "item" } else { "items" })
+        self.todo.push(Do::Toast(match crate::lang::t("en", "tr", "zh") {
+            "tr" => format!("{n} öğe Arşiv grubuna taşındı. Ctrl+Z geri getirir."),
+            "zh" => format!("{n} 个项目已移到归档分组。Ctrl+Z 可以恢复。"),
+            _ =>
+                format!("{n} {} moved to the Archive group. Ctrl+Z brings it back.", if n == 1 { "item" } else { "items" }),
         }));
     }
 
@@ -326,9 +327,9 @@ impl Desk {
     pub fn new_kind(&mut self, cell: Option<Placement>, kind: GroupKind) {
         let at = cell.unwrap_or_else(|| self.free_cell((1, 1)));
         let name = match kind {
-            GroupKind::Smart => t("Smart group", "Akıllı grup"),
-            GroupKind::Live => t("Live folder", "Canlı klasör"),
-            _ => t("Most used", "En çok kullanılanlar"),
+            GroupKind::Smart => t("Smart group", "Akıllı grup", "智能分组"),
+            GroupKind::Live => t("Live folder", "Canlı klasör", "实时文件夹"),
+            _ => t("Most used", "En çok kullanılanlar", "最常用"),
         };
         let (color, now) = (self.settings.folders.default_color.clone(), self.now());
         let (l, id) = model::create_folder_at(&self.layout, &self.grids, FolderSpot::Cell(&at), name, color.as_deref(), &[], now);

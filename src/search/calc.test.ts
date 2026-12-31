@@ -111,6 +111,16 @@ describe("thousands separators", () => {
     expect(evaluate("12,500,000")).toBe(12500000);
     expect(calculate("1,000 + 5")?.text).toBe("1005");
   });
+  it("reads numbers the English way in Chinese", () => {
+    setLanguage("zh");
+    try {
+      expect(tokenize("1,000")?.[0]).toEqual({ t: "num", v: 1000 });
+      expect(calculate("1.25+1")?.text).toBe("2.25");
+      expect(calculate("10/4")?.text).toBe("2.5");
+    } finally {
+      setLanguage("en");
+    }
+  });
   it("keeps the comma as the decimal mark in Turkish", () => {
     setLanguage("tr");
     try {

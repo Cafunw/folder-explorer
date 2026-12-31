@@ -349,7 +349,7 @@ export function SearchView() {
     );
     if (prefs.settingsPages) {
       out.push(
-        ...SETTINGS_PAGES.map((p) => ({ p, s: Math.max(scoreWords(pageName(p), qq), ...[p.en, p.tr, ...p.keywords].map((k) => scoreWords(k, qq) - 50)) }))
+        ...SETTINGS_PAGES.map((p) => ({ p, s: Math.max(scoreWords(pageName(p), qq), ...[p.en, p.tr, p.zh, ...p.keywords].map((k) => scoreWords(k, qq) - 50)) }))
           .filter((r) => r.s >= 0)
           .sort((a, b) => b.s - a.s)
           .slice(0, 4)

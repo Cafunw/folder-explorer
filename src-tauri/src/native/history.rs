@@ -129,7 +129,7 @@ impl Desk {
         let from = if undoing { &mut self.history.undo } else { &mut self.history.redo };
         let Some(e) = from.pop() else {
             if undoing {
-                self.toast("Nothing to undo", "Geri alınacak bir şey yok");
+                self.toast("Nothing to undo", "Geri alınacak bir şey yok", "没有可撤消的操作");
             }
             return;
         };
@@ -163,7 +163,7 @@ impl Desk {
             self.history.redo.push(e);
         }
         if !ok {
-            self.toast("That didn't work", "İşlem yapılamadı");
+            self.toast("That didn't work", "İşlem yapılamadı", "操作失败");
             return;
         }
         if let Some(mut l) = target.filter(|_| !meanwhile) {
@@ -171,9 +171,9 @@ impl Desk {
             self.show_layout(l);
         }
         if undoing {
-            self.toast("Undone", "Geri alındı");
+            self.toast("Undone", "Geri alındı", "已撤消");
         } else {
-            self.toast("Redone", "Yinelendi");
+            self.toast("Redone", "Yinelendi", "已重做");
         }
     }
 

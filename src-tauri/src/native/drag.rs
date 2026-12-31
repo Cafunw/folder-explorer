@@ -132,7 +132,7 @@ impl Desk {
     /// Pressed at `from`, the pointer is at `at` now (desktop CSS px).
     pub fn start_drag(&mut self, primary: &str, from_panel: bool, from: (f64, f64), at: (f64, f64)) {
         if self.settings.behavior.lock_layout {
-            self.toast("The layout is locked", "Düzen kilitli");
+            self.toast("The layout is locked", "Düzen kilitli", "布局已锁定");
             self.sound(Sound::Error);
             return;
         }
@@ -587,7 +587,7 @@ impl Desk {
                 self.sound(Sound::Drop);
             }
             Target::Merge(with) => {
-                let name = crate::lang::t("New group", "Yeni grup");
+                let name = crate::lang::t("New group", "Yeni grup", "新建分组");
                 let color = self.settings.folders.default_color.clone();
                 if let Some((next, id)) = model::merge_into_new_folder(&self.layout, &with, &ids, name, color.as_deref(), now) {
                     self.dont_fly(&with);
@@ -622,7 +622,7 @@ impl Desk {
         match (f.kind, f.source.clone()) {
             (Some(GroupKind::Live), Some(dir)) => return self.move_to_dir(&ids, dir),
             (Some(GroupKind::Live | GroupKind::Frequent), _) => {
-                return self.toast("Nothing can be dropped into this group", "Bu gruba bir şey bırakılamaz");
+                return self.toast("Nothing can be dropped into this group", "Bu gruba bir şey bırakılamaz", "不能把任何东西放到这个分组里");
             }
             _ => {}
         }
@@ -644,7 +644,7 @@ impl Desk {
                 }
             }
             None => {
-                self.toast("A group can't go into itself", "Bir grup kendi içine konamaz");
+                self.toast("A group can't go into itself", "Bir grup kendi içine konamaz", "分组不能放进自己里面");
                 self.sound(Sound::Error);
             }
         }

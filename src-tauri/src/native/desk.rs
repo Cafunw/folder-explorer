@@ -319,8 +319,8 @@ impl Desk {
         self.marquee.is_some()
     }
 
-    pub fn toast(&mut self, en: &'static str, tr: &'static str) {
-        self.todo.push(Do::Toast(crate::lang::t(en, tr).to_string()));
+    pub fn toast(&mut self, en: &'static str, tr: &'static str, zh: &'static str) {
+        self.todo.push(Do::Toast(crate::lang::t(en, tr, zh).to_string()));
     }
 
     pub fn touch(&mut self, a: Area) {
@@ -706,7 +706,7 @@ impl Desk {
                 self.close_panel();
                 self.todo.push(Do::DragOut(vec![path]));
             }
-            None => self.toast("This group is only a view; items stay where they are on the desktop", "Bu grup yalnızca bir görünüm; öğeler masaüstündeki yerinde kalır"),
+            None => self.toast("This group is only a view; items stay where they are on the desktop", "Bu grup yalnızca bir görünüm; öğeler masaüstündeki yerinde kalır", "这个分组只是视图；项目留在桌面原处"),
         }
     }
 
@@ -785,7 +785,7 @@ impl Desk {
         self.touch_all();
         self.todo.push(Do::SaveSettings);
         if !show {
-            self.toast("Icons hidden. Double-click the desktop to show them.", "Simgeler gizlendi. Göstermek için masaüstüne çift tıkla.");
+            self.toast("Icons hidden. Double-click the desktop to show them.", "Simgeler gizlendi. Göstermek için masaüstüne çift tıkla.", "图标已隐藏。双击桌面可恢复显示。");
         }
     }
 
@@ -933,7 +933,7 @@ impl Desk {
             self.sound(Sound::Delete);
         }
         if matches!(op, Some(FileOp::Recycle(_))) {
-            self.toast("Moved to the Recycle Bin. Ctrl+Z brings it back.", "Geri Dönüşüm Kutusu'na taşındı. Ctrl+Z geri getirir.");
+            self.toast("Moved to the Recycle Bin. Ctrl+Z brings it back.", "Geri Dönüşüm Kutusu'na taşındı. Ctrl+Z geri getirir.", "已移到回收站。Ctrl+Z 可以恢复。");
         }
         self.commit(next, op, &[]);
         let keep = self.selection.iter().filter(|i| !ids.contains(i)).cloned().collect();
@@ -944,13 +944,13 @@ impl Desk {
     pub fn moved(&mut self, done: Vec<(String, String, String)>) {
         if done.is_empty() {
             self.sound(Sound::Error);
-            return self.toast("That didn't work", "İşlem yapılamadı");
+            return self.toast("That didn't work", "İşlem yapılamadı", "操作失败");
         }
         self.sound(Sound::Drop);
         let ids: Vec<String> = done.iter().map(|d| d.0.clone()).collect();
         let next = model::remove_ids(&self.layout, &ids);
         self.commit(next, Some(FileOp::Move(done.into_iter().map(|d| (d.1, d.2)).collect())), &[]);
-        self.toast("Moved. Ctrl+Z brings it back.", "Taşındı. Ctrl+Z geri getirir.");
+        self.toast("Moved. Ctrl+Z brings it back.", "Taşındı. Ctrl+Z geri getirir.", "已移动。Ctrl+Z 可以恢复。");
     }
 
     /// What dropping files on an icon does. A shortcut's target is looked up once, in the background.
@@ -1052,7 +1052,7 @@ impl Desk {
         match to {
             // a file of a live group: its folder is being watched, only the undo step is ours
             Ok(to) if is_live(id) => self.commit(self.layout.clone(), Some(FileOp::Rename { from, to }), &[]),
-            Err(_) if is_live(id) => self.toast("Couldn't rename it", "Yeniden adlandırılamadı"),
+            Err(_) if is_live(id) => self.toast("Couldn't rename it", "Yeniden adlandırılamadı", "重命名失败"),
             Ok(to) => {
                 let new_id = to.to_lowercase();
                 let next = model::remap_ids(&self.layout, &[(id.to_string(), new_id.clone())]).unwrap_or_else(|| self.layout.clone());
@@ -1065,9 +1065,9 @@ impl Desk {
             Err(e) if ["denied", "erişim", "0x80070005", "access"].iter().any(|w| e.to_lowercase().contains(w)) => {
                 let l = model::set_custom(&self.layout, id, Some(name), None);
                 self.commit(l, None, &[]);
-                self.toast("Only the shown name was changed: the file needs administrator rights", "Yalnızca görünen ad değişti: dosya için yönetici izni gerekiyor");
+                self.toast("Only the shown name was changed: the file needs administrator rights", "Yalnızca görünen ad değişti: dosya için yönetici izni gerekiyor", "只改了显示名称：该文件需要管理员权限");
             }
-            Err(_) => self.toast("Couldn't rename it", "Yeniden adlandırılamadı"),
+            Err(_) => self.toast("Couldn't rename it", "Yeniden adlandırılamadı", "重命名失败"),
         }
     }
 
@@ -1286,7 +1286,7 @@ impl Desk {
     /// "Open with <app>" under an app files are held over, kept inside the window.
     pub fn draw_app_label(&self, c: &mut Canvas, id: &str, cx: f64, y: f64) {
         let k = self.look.k;
-        let text = crate::lang::t("Open with {}", "{} ile aç").replace("{}", self.name_of(id));
+        let text = crate::lang::t("Open with {}", "{} ile aç", "用 {} 打开").replace("{}", self.name_of(id));
         let font = Font::new("Segoe UI Variable Text", 12.0 * k, 600, 16.0 * k);
         let m = super::text::render(&text, &font, 400.0 * k, 1, Align::Center);
         let (w, h) = (m.w as f64 + 20.0 * k, m.h as f64 + 7.0 * k);

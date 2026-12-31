@@ -27,8 +27,11 @@ const load: () => Promise<ComponentType> =
         ? () => import("./desktop/DialogHost").then((m) => m.DialogHost)
         : () => import("./desktop/DesktopView").then((m) => m.DesktopView);
 
-// same rule as normalizeSettings: anything but "tr" is English
-const langOf = (s: unknown): Language => ((s as { language?: unknown } | null)?.language === "tr" ? "tr" : "en");
+// same rule as normalizeSettings: anything but "tr" / "zh" is English
+const langOf = (s: unknown): Language => {
+  const l = (s as { language?: unknown } | null)?.language;
+  return l === "tr" || l === "zh" ? l : "en";
+};
 
 // the language is set before a view module loads (some read strings at load); a change reloads every window
 api

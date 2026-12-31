@@ -272,7 +272,7 @@ impl Desk {
         });
         let Some(s) = self.walls.by_monitor.get_mut(monitor).filter(|s| s.want == key) else { return };
         let Some(b) = picture else {
-            return self.toast("The wallpaper picture can't be read", "Duvar kâğıdı resmi okunamıyor");
+            return self.toast("The wallpaper picture can't be read", "Duvar kâğıdı resmi okunamıyor", "无法读取壁纸图片");
         };
         let curve = Curve::css(tween(&a, 0.45), EASE_OUT);
         s.old = s.now.replace(b);

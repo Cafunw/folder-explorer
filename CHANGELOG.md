@@ -4,6 +4,10 @@ Changes you'll notice in Folder Explorer. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+
+- Simplified Chinese: the whole interface, the tray menu and the installer now speak it too (*Settings ▸ Appearance ▸ Language*).
+
 ## [0.4.0] - 2026-12-19
 
 ### Changed

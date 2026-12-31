@@ -81,11 +81,12 @@ impl Desk {
         let days = self.layout.folders.get(&c.grid).and_then(|f| f.temp_days).unwrap_or(DEFAULT_TEMP_DAYS);
         let n = c.stale;
         let one = |n: f64| if n == 1.0 { "" } else { "s" };
-        let said = match t("en", "tr") {
+        let said = match t("en", "tr", "zh") {
             "tr" => format!("{n} öğe {days} günden eski"),
+            "zh" => format!("{n} 个项目已超过 {days} 天"),
             _ => format!("{n} item{} older than {days} day{}", one(n as f64), one(days)),
         };
-        (n > 0).then(|| (Glyph::Hourglass, said, Some(t("Move to archive", "Arşive taşı"))))
+        (n > 0).then(|| (Glyph::Hourglass, said, Some(t("Move to archive", "Arşive taşı", "移到归档"))))
     }
 
     fn archive_button(&self, g: &Geometry, c: &Content) -> Option<RectF> {
@@ -239,13 +240,13 @@ impl Desk {
         let sign = glyph(Glyph::Lock, 30.0 * k, 2.0);
         c.mask(&sign, (cx - sign.w as f64 / 2.0).round() as i32, (cy - 46.0 * k).round() as i32, scene::px(fg.fade(0.8)));
         let words = |s: &str, px: f64, weight: u32| text::render(s, &Font::new(UI_FONT, px * k, weight, px * 1.4 * k), b.w * k, 1, Align::Center);
-        let m = words(t("This group is locked", "Bu grup kilitli"), 13.0, 400);
+        let m = words(t("This group is locked", "Bu grup kilitli", "这个分组已锁定"), 13.0, 400);
         c.text(&m, (cx - m.w as f64 / 2.0).round() as i32, (cy - 6.0 * k).round() as i32, scene::px(fg.fade(0.8)));
         let u = Self::unlock_button(g);
         let r = RectF::new((u.x * k).round() - ox, (u.y * k).round() - oy, u.w * k, u.h * k);
         let hot = self.panel_part == Some(PanelPart::Unlock);
         c.fill_round(r, 9.0 * k, Fill::Solid(scene::px(fg.fade(if hot { 0.26 } else { 0.16 }))));
-        let m = words(t("Open", "Aç"), 12.5, 600);
+        let m = words(t("Open", "Aç", "打开"), 12.5, 600);
         c.text(&m, (r.x + (r.w - m.w as f64) / 2.0).round() as i32, (r.y + (r.h - m.h as f64) / 2.0).round() as i32, scene::px(fg));
     }
 }

@@ -10,11 +10,12 @@ icons can be merged into phone-style (iOS/Android) folders.
   (grid placement, folders, undo/redo, reconciliation with the item list).
   The backend stores the layout and settings as opaque JSON.
 
-UI language: English by default, Turkish as an option (`settings.language`, "en" | "tr"). Strings
-live in `src/i18n.en.ts` (English) and `src/i18n.ts` (Turkish, plus `t`, `setLanguage`, `language`,
-`locale`), with the same keys (`Dict`); `t` is the active dictionary. `main.tsx` reads the saved
-language before a view module loads and reloads a window when another window changes it; Intl and
-toLocale* calls use `locale()`. On the Rust side `lang.rs` (`lang::t(en, tr)`, set from settings in
+UI language: English by default, Turkish and Simplified Chinese as options (`settings.language`,
+"en" | "tr" | "zh"). Strings live in `src/i18n.en.ts` (English), `src/i18n.ts` (Turkish, plus `t`,
+`setLanguage`, `language`, `locale`) and `src/i18n.zh.ts` (Simplified Chinese), with the same keys
+(`Dict`); `t` is the active dictionary. `main.tsx` reads the saved language before a view module
+loads and reloads a window when another window changes it; Intl and toLocale* calls use `locale()`.
+On the Rust side `lang.rs` (`lang::t(en, tr, zh)`, set from settings in
 `apply_settings`) covers the tray menu (retitled in place), the New ▸ entry, window titles and the
 errors the UI shows; internal diagnostics are English only. The hidden desktop window keeps its title
 "Folder Explorer Masaüstü": `--quit` finds a running copy, also an older one, by it.
@@ -848,7 +849,7 @@ Group kinds / displays in the UI (`src/desktop/`):
 * Search window (`src/search/SearchView.tsx`): rows grouped as Hesap makinesi, Masaüstü,
   Uygulamalar, Ayarlar, Son kullanılanlar, Dosyalar, Web (sources gated by `settings.search.*`).
   Only scoring runs per keystroke: desktop items / groups and Start apps (loaded on open), Windows
-  Settings pages (`settingsPages.ts`, Turkish names + keywords → `ms-settings:` URIs), recent files
+  Settings pages (`settingsPages.ts`, names + keywords in every language → `ms-settings:` URIs), recent files
   (`list_recent`, fetched on every open and kept for the session). The calculator (`calc.ts`: own
   tokenizer + recursive-descent parser, no eval) answers on top; Enter copies the result
   (`copy_text`) and the window stays open. Index results (`search_files`) are debounced 250 ms, only
@@ -939,11 +940,11 @@ Group kinds / displays in the UI (`src/desktop/`):
 | `--remove-startup` | run by the uninstaller: removes the sign-in task and the Startup shortcut. |
 | `--native`, `--web` | paint the desktop natively or as a WebView2 page, whatever `pick.rs` would choose (see *Native desktop*). |
 | `--native-shot <state.json> <out.png> [group]` | paints the native desktop, or its open group of that name, from a saved state into a file and exits. |
-| `--start-with-windows on\|off [--language en\|tr]` | run by the installer after copying the files: stores `behavior.startWithWindows` and the installer's language as `language` in `state.json` (creating `settings` when there is none) and creates / removes the sign-in task (`startup.rs`), then exits. Settings without `grid` still count as a first run in the UI. |
+| `--start-with-windows on\|off [--language en\|tr\|zh]` | run by the installer after copying the files: stores `behavior.startWithWindows` and the installer's language as `language` in `state.json` (creating `settings` when there is none) and creates / removes the sign-in task (`startup.rs`), then exits. Settings without `grid` still count as a first run in the UI. |
 
 ## Installer
 `npm run tauri build` → `src-tauri/target/release/bundle/nsis/Folder Explorer_<ver>_x64-setup.exe`
-(per-user install, English and Turkish: the language dialog preselects English whatever Windows'
+(per-user install, English, Turkish and Simplified Chinese: the language dialog preselects English whatever Windows'
 language is, through an override of MUI's `MUI_LANGDLL_DISPLAY` in the hooks, and keeps a language
 stored by an earlier install; silent and passive runs, such as the updater's, skip the dialog). `src-tauri/installer-hooks.nsh` runs `--quit` before installing
 over / uninstalling a running copy and `--show-icons` on uninstall. It writes nothing into Windows'

@@ -346,7 +346,7 @@ impl Desk {
             }
             if locked {
                 if !std::mem::replace(&mut b.warned, true) {
-                    self.toast("The layout is locked", "Düzen kilitli");
+                    self.toast("The layout is locked", "Düzen kilitli", "布局已锁定");
                 }
                 return;
             }
@@ -693,14 +693,14 @@ impl Desk {
         if v.hidden {
             let m = glyph(Glyph::Lock, 18.0 * k, 1.8);
             c.mask(&m, (cx - m.w as f64 / 2.0).round() as i32, (cy - 20.0 * k).round() as i32, rgba(255, 255, 255, 0.75));
-            return words(c, t("Locked", "Kilitli"), cy + 10.0 * k, 0.75);
+            return words(c, t("Locked", "Kilitli", "已锁定"), cy + 10.0 * k, 0.75);
         }
         let entries = self.fence_entries(id);
         let gap = self.fence_gap(id);
         if entries.is_empty() && gap.is_none() {
             let said = match self.layout.folders.get(id).map(|f| f.kind) {
                 Some(Some(GroupKind::Live | GroupKind::Frequent)) => self.empty_text(&self.content(id)),
-                _ => t("Drag icons here", "Simgeleri buraya sürükle"),
+                _ => t("Drag icons here", "Simgeleri buraya sürükle", "把图标拖到这里"),
             };
             return words(c, said, cy, 0.6);
         }
@@ -765,7 +765,7 @@ impl Desk {
         if h.style == HeadingStyle::Title {
             let px = self.heading_size(id);
             let font = Font::new(UI_FONT, px * k, 600, px * 1.2 * k).spaced(-0.01 * px * k);
-            let said = if h.text.is_empty() { t("Heading", "Başlık") } else { &h.text };
+            let said = if h.text.is_empty() { t("Heading", "Başlık", "标题") } else { &h.text };
             let m = text::render(said, &font, room * k, 1, if centred { Align::Center } else { Align::Left });
             let low = b.y + b.h - 14.0; // under the line
             let y = ((low - 2.0 - 4.0) * k).round() as i32 - m.h;

@@ -29,7 +29,7 @@ cargo clippy --lib --tests -- -D warnings
 ```
 
 - **Windows is never modified.** The app hides Explorer's icon list while it runs and changes nothing else in Windows, apart from the opt-in entries described in the architecture doc. Changes that write to the registry, hook Explorer or move files without the user asking won't be merged.
-- **Interface text** lives in `src/i18n.en.ts` (English) and `src/i18n.ts` (Turkish) with the same keys; a test fails when one is missing or left untranslated. Text shown from Rust goes through `lang::t(en, tr)`.
+- **Interface text** lives in `src/i18n.en.ts` (English), `src/i18n.ts` (Turkish) and `src/i18n.zh.ts` (Simplified Chinese) with the same keys; a test fails when one is missing or left untranslated. Text shown from Rust goes through `lang::t(en, tr, zh)`.
 - **Keep it focused.** One change per pull request, with tests for new logic. Commit messages start with an imperative sentence ("Keep the selection when…").
 
 ## Releasing (maintainers)

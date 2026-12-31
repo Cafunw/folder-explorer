@@ -60,7 +60,8 @@
         "installMode": "currentUser",
         "languages": [
           "English",
-          "Turkish"
+          "Turkish",
+          "SimpChinese"
         ],
         "displayLanguageSelector": true,
         "installerIcon": "icons/icon.ico",
